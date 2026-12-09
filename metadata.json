@@ -1,0 +1,6 @@
+{
+  "name": "修仙錄",
+  "description": "單機文字放置修仙遊戲《修仙錄》，支援離線掛機修煉、靈田煉丹、宗門爭霸與百層鎮妖塔，可 100% 離線遊玩。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

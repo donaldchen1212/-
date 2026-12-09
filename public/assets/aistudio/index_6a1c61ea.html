@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>修仙錄</title>
+<style>
+  :root {
+    --bg-main: #0e1217; --bg-panel: #161c24; --bg-card: #1e2631;
+    --border: #2c3846; --gold: #d4af37; --gold-light: #f3d473;
+    --text: #e2e8f0; --text-dim: #8b9bb0; --green: #4ade80;
+    --red: #f87171; --blue: #60a5fa; --purple: #c084fc;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-main); color: var(--text);
+    font-family: "Microsoft JhengHei", "PingFang TC", sans-serif;
+    line-height: 1.5; padding-bottom: 40px;
+  }
+  header {
+    background: linear-gradient(180deg, #1b222c 0%, var(--bg-main) 100%);
+    border-bottom: 1px solid var(--gold); padding: 10px 16px;
+    position: sticky; top: 0; z-index: 100;
+  }
+  .top-bar {
+    max-width: 1280px; margin: 0 auto;
+    display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .game-title { font-size: 1.35rem; font-weight: bold; color: var(--gold-light); letter-spacing: 3px; }
+  .res-group { display: flex; flex-wrap: wrap; gap: 8px; font-size: 0.86rem; }
+  .res-item { background: var(--bg-card); padding: 4px 9px; border-radius: 5px; border: 1px solid var(--border); }
+  .res-val { color: var(--gold-light); font-weight: bold; margin-left: 4px; }
+  .nav-tabs {
+    max-width: 1280px; margin: 10px auto 0; display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px;
+  }
+  .tab-btn {
+    background: var(--bg-panel); color: var(--text-dim); border: 1px solid var(--border);
+    padding: 6px 13px; border-radius: 5px; cursor: pointer; font-size: 0.88rem; transition: 0.15s;
+    text-decoration: none;
+  }
+  .tab-btn.active { background: var(--gold); color: #111; font-weight: bold; border-color: var(--gold-light); }
+  .container { max-width: 1280px; margin: 14px auto; padding: 0 16px; }
+  .tab-page { display: none; }
+  .tab-page.active { display: block; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--bg-panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px; margin-bottom: 12px;
+  }
+  .card h3 {
+    color: var(--gold-light); font-size: 1.02rem; margin-bottom: 10px;
+    border-bottom: 1px solid var(--border); padding-bottom: 6px;
+  }
+  .btn {
+    background: #273240; color: var(--text); border: 1px solid var(--border);
+    padding: 5px 11px; border-radius: 5px; cursor: pointer; font-size: 0.84rem; transition: 0.15s;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--gold); color: var(--gold-light); }
+  .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+  .btn-gold { background: linear-gradient(180deg, #d4af37, #a88720); color: #111; font-weight: bold; border: none; }
+  .btn-red { background: #5c1d1d; border-color: #992b2b; color: #fecaca; }
+  .progress-wrap { background: #0a0d11; height: 18px; border-radius: 9px; overflow: hidden; border: 1px solid var(--border); margin: 8px 0; }
+  .progress-bar { height: 100%; background: linear-gradient(90deg, #b8860b, #f3d473); transition: width 0.2s; }
+  .badge { display: inline-block; padding: 2px 6px; font-size: 0.75rem; border-radius: 4px; background: #26303d; color: var(--gold-light); margin-right: 4px; }
+  .log-box {
+    background: #0a0d11; border: 1px solid var(--border); border-radius: 6px;
+    height: 200px; overflow-y: auto; padding: 10px; font-size: 0.84rem; color: var(--text-dim);
+  }
+  .log-box p { margin-bottom: 4px; border-bottom: 1px dashed #1c242e; padding-bottom: 3px; }
+  .modal-mask {
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.82);
+    z-index: 999; justify-content: center; align-items: center; padding: 16px;
+  }
+  .modal-mask.show { display: flex; }
+  .modal-box {
+    background: var(--bg-panel); border: 1px solid var(--gold); border-radius: 10px;
+    max-width: 740px; width: 100%; max-height: 88vh; overflow-y: auto; padding: 18px;
+  }
+  #map-wrap {
+    position: relative; width: 100%; height: 480px; overflow: auto; -webkit-overflow-scrolling: touch;
+    background: radial-gradient(circle at center, #161f29 0%, #0d1218 100%);
+    border: 1px solid var(--gold); border-radius: 8px;
+  }
+  #map-canvas { position: relative; width: 1050px; height: 720px; }
+  .map-node {
+    position: absolute; transform: translate(-50%, -50%); padding: 4px 7px; font-size: 0.76rem;
+    border-radius: 4px; cursor: pointer; white-space: nowrap; border: 1px solid #555; background: #1e2631; z-index: 2;
+  }
+  .map-node.mine { border-color: var(--gold-light); background: #3b2f10; color: var(--gold-light); font-weight: bold; }
+  .map-node.enemy { border-color: var(--red); background: #381818; color: #fca5a5; }
+  .map-node.selected { box-shadow: 0 0 10px 2px var(--blue); border-color: var(--blue); z-index: 5; }
+  .row-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px dashed var(--border); gap: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top-bar">
+    <div class="game-title">修仙錄</div>
+    <div class="res-group">
+      <div class="res-item">境界:<span id="top-realm" class="res-val">練氣一層</span></div>
+      <div class="res-item">戰力:<span id="top-power" class="res-val">25</span></div>
+      <div class="res-item">靈石:<span id="top-stone" class="res-val">0</span></div>
+      <div class="res-item">靈草:<span id="top-herb" class="res-val">0</span></div>
+      <div class="res-item">骨齡/壽元:<span id="top-age" class="res-val">16/180歲</span></div>
+      <div class="res-item">仙途:<span id="top-day" class="res-val">第1天</span></div>
+    </div>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <button class="btn" onclick="openInboxModal()">傳書匣 <span id="inbox-badge" class="badge" style="background:#991b1b;color:#fff;">0</span></button>
+      <button class="btn btn-gold" onclick="manualSaveNow()">立即存檔</button>
+      <button class="btn" onclick="openSaveModal()">備份/轉世</button>
+
+    </div>
+  </div>
+  <nav class="nav-tabs" id="nav-tabs">
+    <a href="#cult" class="tab-btn active" data-tab="cult">修煉突破</a>
+    <a href="#gear" class="tab-btn" data-tab="gear">神兵功法</a>
+    <a href="#home" class="tab-btn" data-tab="home">洞府靈田</a>
+    <a href="#alchemy" class="tab-btn" data-tab="alchemy">地火煉丹</a>
+    <a href="#companion" class="tab-btn" data-tab="companion">靈寵仙侶</a>
+    <a href="#sect" class="tab-btn" data-tab="sect">宗門大比</a>
+    <a href="#map" class="tab-btn" data-tab="map">江湖版圖</a>
+    <a href="#explore" class="tab-btn" data-tab="explore">秘境地宮</a>
+    <a href="#shop" class="tab-btn" data-tab="shop">修仙坊市</a>
+    <a href="#rank" class="tab-btn" data-tab="rank">仙人榜·成就</a>
+  </nav>
+</header>
+<div class="container">
+  <!-- 1. 修煉突破頁 -->
+  <section id="page-cult" class="tab-page active">
+    <div class="grid-2">
+      <div class="card">
+        <h3>道基吐納與境界突破</h3>
+        <div id="cult-status"></div>
+        <div class="progress-wrap"><div id="qi-bar" class="progress-bar" style="width:0%"></div></div>
+        <div id="qi-text" style="font-size:0.88rem;margin-bottom:10px;">0 / 4,000</div>
+        <div id="bt-controls" style="margin-bottom:10px;"></div>
+        <button class="btn btn-gold" onclick="attemptBreakthrough()">衝擊境界瓶頸</button>
+        <button class="btn" onclick="manualMeditate()">運轉周天(+3秒吐納)</button>
+      </div>
+      <div class="card">
+        <h3>修士屬性詳情與修行日誌</h3>
+        <div id="stat-details" style="font-size:0.86rem;margin-bottom:10px;"></div>
+        <div id="game-log" class="log-box"></div>
+      </div>
+    </div>
+  </section>
+  <!-- 2. 神兵功法頁 -->
+  <section id="page-gear" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>隨身神兵與煉器強化</h3><div id="gear-panel"></div></div>
+      <div class="card"><h3>絕世功法參悟(主修1槽/高效2槽)</h3><div id="skill-panel"></div></div>
+    </div>
+  </section>
+  <!-- 3. 洞府靈田頁 -->
+  <section id="page-home" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>洞府福地建築</h3><div id="home-panel"></div></div>
+      <div class="card"><h3>本命靈藥園(1分鐘~24小時靈植)</h3><div id="farm-panel"></div></div>
+    </div>
+  </section>
+  <!-- 4. 地火煉丹頁 -->
+  <section id="page-alchemy" class="tab-page">
+    <div class="card"><h3>地火煉丹房(支援批量排程煉製)</h3><div id="alchemy-panel"></div></div>
+  </section>
+  <!-- 5. 靈寵仙侶頁 -->
+  <section id="page-companion" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>萬獸馴靈苑(常駐光環+限出戰1隻)</h3><div id="pet-panel"></div></div>
+      <div class="card"><h3>仙侶同心居(18位道侶與本命雙修)</h3><div id="partner-panel"></div></div>
+    </div>
+  </section>
+  <!-- 6. 宗門大比頁 -->
+  <section id="page-sect" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>宗門大殿、職位晉升與每日差事</h3><div id="sect-panel"></div></div>
+      <div class="card">
+        <h3>動態人數淘汰大比與本派仙人榜名錄</h3>
+        <div id="tourney-panel"></div>
+        <div id="sect-rank-panel" style="margin-top:12px;"></div>
+      </div>
+    </div>
+  </section>
+  <!-- 7. 江湖版圖頁 -->
+  <section id="page-map" class="tab-page">
+    <div class="card">
+      <h3>江湖勢力版圖(53據點全連通・可手指滑動地圖・超5城觸發諸派圍剿)</h3>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+        <div id="map-status" style="font-size:0.86rem;"></div>
+        <div style="display:flex;gap:4px;">
+          <button class="btn" onclick="setMapZoom(1)">標準(1.0x)</button>
+          <button class="btn" onclick="setMapZoom(1.35)">放大(1.35x)</button>
+          <button class="btn" onclick="setMapZoom(1.7)">特寫(1.7x)</button>
+        </div>
+      </div>
+      <div id="map-wrap"><div id="map-canvas"><svg id="map-lines" style="position:absolute;inset:0;width:100%;height:100%;"></svg><div id="map-nodes"></div></div></div>
+      <div id="city-detail" style="margin-top:10px;"></div>
+    </div>
+  </section>
+  <!-- 8. 秘境地宮頁 -->
+  <section id="page-explore" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>15大寫實山川秘境(預付盤纏・動態一打多)</h3><div id="adv-panel"></div></div>
+      <div class="card"><h3>百層鎮妖塔(逢五妖群/逢十王帶小兵)與古修地宮</h3><div id="tower-dng-panel"></div></div>
+    </div>
+  </section>
+  <!-- 9. 修仙坊市頁 -->
+  <section id="page-shop" class="tab-page">
+    <div class="card"><h3>修仙坊市奇珍閣(種子、強化石、限量修為丹與掛機神器)</h3><div id="shop-panel"></div></div>
+  </section>
+  <!-- 10. 仙人榜與天道成就頁 -->
+  <section id="page-rank" class="tab-page">
+    <div class="grid-2">
+      <div class="card"><h3>仙人榜(1至1000名動態成長・恩怨與摯友互動)</h3><div id="rank-panel"></div></div>
+      <div class="card"><h3>天道成就碑林(36項跨周目永久紀錄)</h3><div id="ach-panel"></div></div>
+    </div>
+  </section>
+</div>
+<!-- 通用互動視窗(傳書匣 / 存檔轉世 / 離線結算 / 地宮探險) -->
+<div id="modal-mask" class="modal-mask"><div class="modal-box" id="modal-content"></div></div>
+
+<!-- GitHub CSV 自動載入遮罩 -->
+<div id="load-mask" class="modal-mask show">
+  <div class="modal-box" style="text-align:center;max-width:460px;">
+    <h2 style="color:var(--gold-light);margin-bottom:10px;">修仙錄 · 天道演化中</h2>
+    <p id="load-status" style="font-size:0.9rem;color:var(--text-dim);margin-bottom:12px;">正在讀取十八卷天道典籍（CSV）...</p>
+    <div class="progress-wrap"><div id="load-bar" class="progress-bar" style="width:0%"></div></div>
+  </div>
+</div>
+
+<!-- 開局測靈根與選擇江湖出身視窗 -->
+<div id="start-mask" class="modal-mask">
+  <div class="modal-box">
+    <h2 style="color:var(--gold-light);margin-bottom:8px;">修仙錄 · 踏入仙途</h2>
+    <p style="font-size:0.88rem;color:var(--text-dim);margin-bottom:12px;">天地靈氣復甦，請先測試你的天生靈根，再選擇江湖出身開啟九十載仙途。</p>
+    <div id="root-roll-box" class="card"></div>
+    <div id="origin-select-box" class="grid-2" style="max-height:320px;overflow-y:auto;"></div>
+    <div style="margin-top:12px;text-align:right;"><button class="btn btn-gold" onclick="confirmNewGame()">確定身世・開啟仙途</button></div>
+  </div>
+</div>
+<script>
+window.onerror = function(msg, src, line) {
+  fetch("./index.html?t=" + Date.now()).then(r => r.text()).then(txt => {
+    const arr = txt.split("\n");
+    const snip = arr.slice(Math.max(0, line - 4), line + 2)
+      .map((l, idx) => `${line - 3 + idx}: ${l.replace(/</g, "&lt;")}`).join("<br>");
+    document.getElementById("load-status").innerHTML =
+      `<b style="color:#f87171;">第 ${line} 行錯誤（${msg}）：</b><br><div style="text-align:left;font-size:0.75rem;margin-top:6px;background:#000;padding:6px;">${snip}</div>`;
+  });
+};
+</script>
+<script>
+  window.onerror = function(msg, src, line, col) {
+  const el = document.getElementById("load-status");
+  if (el) el.innerHTML = `<span style="color:#f87171;">程式語法或執行錯誤（第 ${line} 行）：<br>${msg}</span>`;
+};
+const CSV_FILES = [
+  "01_realms_config.csv","02_breakthrough_rules.csv","03_equipment.csv","04_skills.csv",
+  "05_home_buildings.csv","06_farm_and_alchemy.csv","07_pets.csv","08_partners.csv",
+  "09_sects.csv","10_city_war.csv","11_adventures.csv","12_demon_tower_and_dungeons.csv",
+  "13_market_shop.csv","14_immortal_ranking.csv","15_origins.csv","16_random_events.csv",
+  "17_achievements.csv","18_rival_duels.csv"
+];
+const RAW = {};
+function parseCSV(text) {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).filter(l => l.trim() !== "");
+  const headers = lines[0].split(",").map(h => h.trim());
+  return lines.slice(1).map(line => {
+    const cols = line.split(",").map(c => c.trim());
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = cols[i] !== undefined ? cols[i] : "");
+    return obj;
+  });
+}
+function num(str) {
+  if (typeof str === "number") return str;
+  const m = String(str || "").replace(/,/g, "").match(/-?\d+(\.\d+)?/);
+  return m ? parseFloat(m[0]) : 0;
+}
+function pct(str) {
+  const m = String(str || "").match(/-?\d+(\.\d+)?(?=%)/);
+  return m ? parseFloat(m[0]) / 100 : 0;
+}
+async function loadAllCSVs() {
+  let done = 0;
+  for (const file of CSV_FILES) {
+    try {
+      const res = await fetch("./" + file + "?v=" + Date.now());
+      if (res.ok) RAW[file] = parseCSV(await res.text());
+      else RAW[file] = [];
+    } catch (e) { RAW[file] = []; }
+    done++;
+    document.getElementById("load-bar").style.width = Math.round((done / CSV_FILES.length) * 100) + "%";
+    document.getElementById("load-status").textContent = `已載入 ${done} / ${CSV_FILES.length} 卷典籍（${file}）`;
+  }
+  try {
+    buildGameDataFromCSV();
+  } catch (err) {
+    alert("解析資料時發現微幅異常，已自動啟用容錯模式：" + err.message);
+  }
+  document.getElementById("load-mask").style.display = "none";
+  initGame();
+}
+const DB = {};
+function mapEff(str) {
+  if (!str) return "none";
+  if (str.includes("暴擊率")) return "crit";
+  if (str.includes("暴擊傷害") || str.includes("暴傷")) return "critDmg";
+  if (str.includes("吸血")) return "lifesteal";
+  if (str.includes("閃避")) return "dodge";
+  if (str.includes("反傷")) return "reflect";
+  if (str.includes("吐納")) return "qiBonus";
+  if (str.includes("靈石")) return "stoneBonus";
+  if (str.includes("雙修")) return "dualBonus";
+  if (str.includes("離線")) return "offlineBonus";
+  if (str.includes("破甲")) return "armorBreak";
+  if (str.includes("突破")) return "btBonus";
+  if (str.includes("心魔") || str.includes("失敗")) return "failReduce";
+  if (str.includes("靈草") || str.includes("採集")) return "herbBonus";
+  if (str.includes("壽元")) return "ageBonus";
+  if (str.includes("回血")) return "regen";
+  if (str.includes("煉丹")) return "alchemyBonus";
+  if (str.includes("好感") || str.includes("光環")) return "bondBonus";
+  if (str.includes("洞府")) return "homeBonus";
+  if (str.includes("稅收") || str.includes("貢獻")) return "sectBonus";
+  if (str.includes("氣運")) return "allLuck";
+  if (str.includes("全戰力") || str.includes("全屬性")) return "allStat";
+  return "none";
+}
+function col(row, keysStr, idx) {
+  if (!row) return "";
+  for (const k of keysStr.split("|")) {
+    const found = Object.keys(row).find(h => h.includes(k));
+    if (found !== undefined && row[found] !== "") return row[found];
+  }
+  const vals = Object.values(row);
+  return vals[idx] !== undefined ? vals[idx] : "";
+}
+function buildGameDataFromCSV() {
+  const btMap = {};
+  (RAW["02_breakthrough_rules.csv"] || []).forEach(r => { btMap[num(col(r, "境界ID", 0))] = pct(col(r, "基礎成功率|成功率", 2)) || 0.8; });
+  DB.realms = (RAW["01_realms_config.csv"] || []).map(r => {
+    const id = num(col(r, "境界ID", 0));
+    return {
+      id, name: col(r, "境界名稱", 1) || "練氣", baseQi: num(col(r, "基礎靈氣|靈氣需求", 2)) || 4000,
+      qiMult: num(col(r, "靈氣遞增|靈氣倍率", 3)) || 1.18, age: num(col(r, "壽元", 6)) || 180,
+      basePow: num(col(r, "基礎戰力", 4)) || 25, peakMult: num(col(r, "戰力遞增|戰力倍率", 5)) || 1.25, btRate: btMap[id] || 0.5
+    };
+  });
+  DB.roots = (RAW["15_origins.csv"] || []).filter(r => col(r, "模組類型", 0).includes("靈根")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), w: num(col(r, "出現機率|選擇方式", 3)) || 1,
+    qi: pct(col(r, "吐納效率", 4)), eff: mapEff(col(r, "專屬被動|被動加成", 6)), val: pct(col(r, "專屬被動|被動加成", 6)), desc: col(r, "專屬被動|被動加成", 6)
+  }));
+  DB.origins = (RAW["15_origins.csv"] || []).filter(r => col(r, "模組類型", 0).includes("出身")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), raw: col(r, "開局自帶", 5),
+    eff: mapEff(col(r, "專屬被動|被動加成", 6)), val: pct(col(r, "專屬被動|被動加成", 6)), desc: col(r, "開局自帶", 5) + "｜" + col(r, "專屬被動|被動加成", 6)
+  }));
+  DB.equipments = (RAW["03_equipment.csv"] || []).map(r => ({
+    id: col(r, "裝備ID", 0), name: col(r, "裝備名稱", 1),
+    slot: col(r, "部位", 2).includes("武") ? "weapon" : (col(r, "部位", 2).includes("防") ? "armor" : "relic"),
+    eff: mapEff(col(r, "流派|被動", 4)), val: pct(col(r, "流派|被動", 4)),
+    r: num(col(r, "解鎖境界", 3)), pow: num(col(r, "基礎戰力", 5)), price: num(col(r, "購買靈石|價格", 6))
+  }));
+  DB.skills = (RAW["04_skills.csv"] || []).map(r => {
+    const nums = col(r, "初始數值|增幅|共鳴", 7).match(/-?\d+(\.\d+)?/g);
+    return {
+      id: col(r, "功法ID", 0), name: col(r, "功法名稱", 1), type: col(r, "功法類型", 2).includes("主") ? "active" : "passive",
+      eff: mapEff(col(r, "效果屬性", 3)), r: num(col(r, "解鎖境界", 4)), req: col(r, "前置", 5),
+      perR: num(col(r, "每境界", 6)) || 5, max: num(col(r, "滿級", 7)) || 50,
+      b: (nums && nums[0] ? parseFloat(nums[0]) : 5) / 100, inc: (nums && nums[1] ? parseFloat(nums[1]) : 0.5) / 100,
+      res: (nums && nums[2] ? parseFloat(nums[2]) : 10) / 100, cost: num(col(r, "基礎靈石|消耗", 8)) || 300, mult: num(col(r, "遞增倍率", 9)) || 1.4
+    };
+  });
+  DB.buildings = (RAW["05_home_buildings.csv"] || []).map(r => {
+    const nums = col(r, "基礎產出|增幅", 4).match(/-?\d+(\.\d+)?/g), isPct = col(r, "基礎產出|增幅", 4).includes("%");
+    return {
+      id: col(r, "建築ID", 0), name: col(r, "建築名稱", 1), r: num(col(r, "解鎖境界", 2)), perR: num(col(r, "每境界", 3)) || 5, max: num(col(r, "總等級", 4)) || 50,
+      b: (nums && nums[0] ? parseFloat(nums[0]) : 1) / (isPct ? 100 : 1), inc: (nums && nums[1] ? parseFloat(nums[1]) : 0.5) / (isPct ? 100 : 1),
+      cost: num(col(r, "1級靈石|靈石消耗", 5)) || 120, mult: num(col(r, "遞增倍率", 6)) || 1.45, desc: col(r, "功能|說明", 7)
+    };
+  });
+  DB.seeds = (RAW["06_farm_and_alchemy.csv"] || []).filter(r => col(r, "模組類型", 0).includes("種子")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), cost: num(col(r, "靈石消耗", 5)),
+    sec: num(col(r, "秒數", 6)) || 60, herb: num(col(r, "基礎產出|成功機率", 7)) || 15, mat: col(r, "特殊材料|丹藥效果", 8), desc: col(r, "規則|說明", 9)
+  }));
+  DB.pills = (RAW["06_farm_and_alchemy.csv"] || []).filter(r => col(r, "模組類型", 0).includes("丹方")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), bldLv: num(col(r, "前置", 4)),
+    herb: num(col(r, "基礎靈草", 5)), matRaw: col(r, "消耗特殊材料", 6), stone: num(col(r, "靈石消耗", 7)),
+    sec: num(col(r, "秒數", 8)) || 30, rate: pct(col(r, "成功機率", 9)) || 0.7, eff: mapEff(col(r, "丹藥效果", 10)), val: num(col(r, "丹藥效果", 10)), desc: col(r, "丹藥效果", 10)
+  }));
+  DB.pets = (RAW["07_pets.csv"] || []).map(r => {
+    const pN = col(r, "常駐被動", 5).match(/-?\d+(\.\d+)?/g), aN = col(r, "出戰主動", 8).match(/-?\d+(\.\d+)?/g);
+    return {
+      id: col(r, "靈寵ID", 0), name: col(r, "靈寵名稱", 1), tier: col(r, "品階", 2), r: num(col(r, "解鎖境界", 3)), cost: num(col(r, "馴服靈石|價格", 4)),
+      perR: num(col(r, "每境界", 5)) || 4, max: num(col(r, "總等級", 6)) || 40, pEff: mapEff(col(r, "常駐被動", 5)),
+      pb: (pN && pN[0] ? parseFloat(pN[0]) : 1) / 100, pInc: (pN && pN[1] ? parseFloat(pN[1]) : 0.1) / 100,
+      pow: num(col(r, "出戰基礎戰力|基礎戰力", 7)) || 5, powM: num(col(r, "成長倍率", 8)) || 1.25, aEff: mapEff(col(r, "出戰主動", 8)),
+      ab: (aN && aN[0] ? parseFloat(aN[0]) : 3) / 100, aInc: (aN && aN[1] ? parseFloat(aN[1]) : 0.2) / 100,
+      feed: num(col(r, "餵養靈石", 9)) || 60, fMult: num(col(r, "餵養遞增", 10)) || 1.4
+    };
+  });
+  DB.partners = (RAW["08_partners.csv"] || []).map(r => {
+    const gN = col(r, "常駐被動", 5).match(/-?\d+(\.\d+)?/g);
+    return {
+      id: col(r, "道侶ID", 0), name: col(r, "道侶名號|名稱", 1), title: col(r, "身分|背景", 2), r: num(col(r, "解鎖境界", 3)), cost: num(col(r, "結緣靈石|消耗", 4)),
+      gift: col(r, "禮物偏好", 5), eff: mapEff(col(r, "常駐被動", 5)), b: (gN && gN[0] ? parseFloat(gN[0]) : 1) / 100, inc: (gN && gN[1] ? parseFloat(gN[1]) : 0.1) / 100,
+      dualB: pct(col(r, "雙修核心|雙修加成", 6)) || 0.3, dur: num(col(r, "增益持續|持續", 7)) || 120, cd: num(col(r, "雙修冷卻|冷卻", 8)) || 300, perk: col(r, "奇遇效果|專屬", 9)
+    };
+  });
+  DB.sects = (RAW["09_sects.csv"] || []).filter(r => col(r, "模組類型", 0).includes("宗門")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), pop: 240 + num(col(r, "解鎖境界", 3)) * 35,
+    eff: mapEff(col(r, "光環|考核", 5)), val: pct(col(r, "光環|考核", 5)), desc: col(r, "光環|考核", 5)
+  }));
+  DB.sectRanks = (RAW["09_sects.csv"] || []).filter(r => col(r, "模組類型", 0).includes("職位")).map((r, idx) => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), cost: num(col(r, "晉升條件|扣除貢獻", 4)),
+    guard: num(col(r, "守關戰力|考核", 5)), sal: num(col(r, "俸祿|分紅", 6)), dailyMax: 3 + idx, armyMult: 1 + idx * 0.45, desc: col(r, "俸祿|分紅", 6)
+  }));
+  DB.sectTasks = (RAW["09_sects.csv"] || []).filter(r => col(r, "模組類型", 0).includes("任務")).map(r => {
+    const rw = col(r, "光環|考核|獎勵", 5).match(/\d+/g);
+    return { id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), lim: num(col(r, "條件|限額", 4)) || 1, c: rw && rw[0] ? parseInt(rw[0]) : 20, s: rw && rw[1] ? parseInt(rw[1]) : 40, tag: col(r, "分紅|說明", 6) };
+  });
+  DB.tourneys = (RAW["09_sects.csv"] || []).filter(r => col(r, "模組類型", 0).includes("大比")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "解鎖境界", 3)), cd: num(col(r, "條件|冷卻", 4)) || 14400,
+    pow: num(col(r, "決賽戰力|考核", 5).split("決賽")[1]) || 600, aura: pct(col(r, "分紅|獎勵", 6)) || 0.05, desc: col(r, "分紅|獎勵", 6)
+  }));
+}
+function buildExtraCSV() {
+  DB.cities = (RAW["10_city_war.csv"] || []).map(r => {
+    const recM = col(r, "募兵|稅收", 7).match(/募兵\+?(\d+)/);
+    return {
+      id: col(r, "據點ID", 0), name: col(r, "據點名稱", 1), type: col(r, "據點類型", 2).includes("總壇") ? "base" : (col(r, "據點類型", 2).includes("朝廷") ? "royal" : "city"),
+      owner: col(r, "初始歸屬|歸屬", 3) === "無主" ? null : col(r, "初始歸屬|歸屬", 3), x: num(col(r, "X座標", 4)), y: num(col(r, "Y座標", 5)),
+      adj: col(r, "相鄰|連接", 6).split("|").filter(Boolean), def: num(col(r, "守軍戰力", 7)) || 200, tax: num(col(r, "稅收", 8)) || 1.0,
+      rec: recM ? parseInt(recM[1]) : 1, eff: mapEff(col(r, "光環加成", 9)), val: pct(col(r, "光環加成", 9)), siege: pct(col(r, "攻城機率", 10)) || 0.3, desc: col(r, "光環加成", 9)
+    };
+  });
+  DB.adventures = (RAW["11_adventures.csv"] || []).map(r => {
+    const ep = col(r, "野怪戰力", 8).match(/\d+/g), sp = col(r, "戰利品池|靈石掉落", 9).match(/(\d+)至(\d+)靈石/), en = col(r, "遭遇敵人|一打多", 7).match(/\d+/g);
+    return {
+      id: col(r, "秘境ID", 0), name: col(r, "秘境名稱", 1), r: num(col(r, "適用境界", 2)), recPow: num(col(r, "推薦戰力", 3)), cd: num(col(r, "冷卻", 4)) || 60,
+      cost: num(col(r, "盤纏", 5)), ambush: pct(col(r, "遇怪率", 6)) || 0.4, minE: en ? parseInt(en[0]) : 1, maxE: en && en[1] ? parseInt(en[1]) : 2,
+      ePow: Array.of(ep ? parseInt(ep[0]) : 20, ep && ep[1] ? parseInt(ep[1]) : 35), s: Array.of(sp ? parseInt(sp[1]) : 20, sp ? parseInt(sp[2]) : 45), poolDesc: col(r, "戰利品池", 9)
+    };
+  });
+  DB.towers = (RAW["12_demon_tower_and_dungeons.csv"] || []).filter(r => col(r, "模組類型", 0).includes("鎮妖塔")).map(r => {
+    const p = col(r, "單體守塔|戰力範圍", 5).match(/\d+/g), sw = col(r, "每日一鍵掃蕩|掃蕩獎勵", 8).match(/\d+/g);
+    return { r: num(col(r, "適用境界", 3)), name: col(r, "項目名稱", 2), minP: p ? parseInt(p[0]) : 30, maxP: p && p[1] ? parseInt(p[1]) : 210, f5: col(r, "逢五層", 5), f10: col(r, "逢十王關", 6), sweepS: sw ? parseInt(sw[0]) : 400, sweepF: sw && sw[1] ? parseInt(sw[1]) : 2 };
+  });
+  DB.dungeons = (RAW["12_demon_tower_and_dungeons.csv"] || []).filter(r => col(r, "模組類型", 0).includes("地宮")).map(r => ({
+    id: col(r, "項目ID", 1), name: col(r, "項目名稱", 2), r: num(col(r, "適用境界", 3)), desc: col(r, "陣容|戰力配置", 5), reward: col(r, "核心重賞|通關", 6)
+  }));
+  DB.shop = (RAW["13_market_shop.csv"] || []).map(r => ({
+    cat: col(r, "商品分類", 0), id: col(r, "商品ID", 1), name: col(r, "商品名稱", 2), r: num(col(r, "解鎖境界", 3)),
+    priceRaw: col(r, "單價", 4), price: num(col(r, "單價", 4)), lim: num(col(r, "限購", 5)), lifeLim: col(r, "限購", 5).includes("生涯"), refId: col(r, "關聯道具", 6), desc: col(r, "詳細效果|說明", 7)
+  }));
+  DB.rankTop = (RAW["14_immortal_ranking.csv"] || []).filter(r => col(r, "榜單分區", 0).includes("仙人榜")).map(r => ({
+    rank: num(col(r, "排名", 1)), id: col(r, "修士ID", 2), name: col(r, "修士名號", 3), sect: col(r, "所屬門派", 4), initPow: num(col(r, "開局初始戰力", 6)) || 25, maxPow: num(col(r, "90天巔峰戰力", 8)) || 10000, desc: col(r, "成長說明|生平", 10)
+  }));
+  DB.events = (RAW["16_random_events.csv"] || []).map(r => ({
+    id: col(r, "事件ID", 0), title: col(r, "事件標題", 1), cond: col(r, "觸發條件", 2), text: col(r, "情境描述", 3), optA: col(r, "選項A", 4), resA: col(r, "選項A結果", 5), optB: col(r, "選項B", 6), resB: col(r, "選項B結果", 7)
+  }));
+  DB.achievements = (RAW["17_achievements.csv"] || []).map(r => ({
+    cat: col(r, "成就分類", 0), id: col(r, "成就ID", 1), name: col(r, "成就名稱", 2), cond: col(r, "達成條件", 3), title: col(r, "永久稱號", 4), eff: mapEff(col(r, "被動屬性|屬性加成", 5)), val: pct(col(r, "被動屬性|屬性加成", 5)), desc: col(r, "背景說明|說明", 6)
+  }));
+}
+let G = null;
+let META = JSON.parse(localStorage.getItem("xiuxian_meta_v1") || '{"ach":{},"runs":0}');
+let selRoot = null, selOrigin = "orig_01";
+function saveMeta() { localStorage.setItem("xiuxian_meta_v1", JSON.stringify(META)); }
+function saveGame() { if (G) { G.lastTick = Date.now(); localStorage.setItem("xiuxian_save_v1", JSON.stringify(G)); } }
+function newDefaultState(rootObj, origObj) {
+  const s = {
+    ver: 1, startTime: Date.now(), lastTick: Date.now(), elapsedSec: 0, dayStr: new Date().toDateString(),
+    r: 0, lv: 1, qi: 0, stone: 30, herb: 10, basePow: 25, age: 16, maxAge: 180,
+    root: rootObj, origin: origObj, demonEnd: 0, offBuffEnd: 0, offCapAdd: 0,
+    eq: { weapon: "eq_01", armor: "eq_02", relic: "eq_03" }, ownedEq: ["eq_01","eq_02","eq_03"],
+    forge: { weapon: 0, armor: 0, relic: 0 }, forgeMat: 0,
+    skills: {}, activeSkill: null, passiveSkills: [],
+    blds: { bld_01: 1, bld_02: 0, bld_03: 0, bld_04: 0 },
+    farmPlots: [{seed:null,end:0},{seed:null,end:0}],
+    mats: {}, pills: {}, pillUsedR: {}, pillUsedLife: {},
+    alchemyQueue: [], pets: {}, activePet: null,
+    partners: {}, mainPartner: null, dualEnd: 0, dualCdEnd: 0,
+    sect: null, sectRank: 0, contrib: 0, dailyTasksUsed: 0, taskCounts: {}, tourneyCd: {},
+    sectPop: {}, cityOwner: {}, cityDefAdd: {},
+    advCd: {}, towerFloor: 1, towerSwept: false, dngUsed: 0, dngExtra: 0,
+    shopDaily: {}, shopLife: {}, inbox: [], rivalList: [], defeatedNpcs: [], runAch: {},
+    stats: { harvest:0, refine:0, forge:0, winMulti:0, dngWin:0, taskDone:0, failBt:0, betray:0, evtDone:0, shopSpent:0, boughtPill:false }
+  };
+  DB.sects.forEach(sc => s.sectPop[sc.id] = sc.pop);
+  DB.cities.forEach(c => { s.cityOwner[c.id] = c.owner; s.cityDefAdd[c.id] = 0; });
+  return s;
+}
+function setupRouter() {
+  const valid = ["cult","gear","home","alchemy","companion","sect","map","explore","shop","rank"];
+  function applyHash() {
+    let h = (location.hash || "#cult").replace("#", "");
+    if (!valid.includes(h)) h = "cult";
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === h));
+    document.querySelectorAll(".tab-page").forEach(p => p.classList.toggle("active", p.id === "page-" + h));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    renderCurrentPage(h);
+  }
+  window.addEventListener("hashchange", applyHash);
+  applyHash();
+}
+function initGame() {
+  buildExtraCSV();
+  setupRouter();
+  const rawSave = localStorage.getItem("xiuxian_save_v1");
+  if (rawSave) {
+    G = JSON.parse(rawSave);
+    checkOfflineProgress();
+    startMainLoop();
+  } else {
+    openStartModal();
+  }
+}
+function rollRoot() {
+  const totalW = DB.roots.reduce((a, b) => a + b.w, 0);
+  let rnd = Math.random() * totalW;
+  for (const rt of DB.roots) { if ((rnd -= rt.w) <= 0) { selRoot = rt; break; } }
+  if (!selRoot) selRoot = DB.roots[0];
+  document.getElementById("root-roll-box").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <div><span class="badge">天生靈根</span> <strong style="color:var(--gold-light);">${selRoot.name}</strong><div style="font-size:0.84rem;color:var(--text-dim);margin-top:4px;">${selRoot.desc}</div></div>
+      <button class="btn" onclick="rollRoot()">重新測靈</button>
+    </div>`;
+}
+function openStartModal() {
+  rollRoot();
+  document.getElementById("origin-select-box").innerHTML = DB.origins.map(o => `
+    <div class="card" style="cursor:pointer;border-color:${selOrigin===o.id?'var(--gold)':'var(--border)'};margin-bottom:0;" onclick="selOrigin='${o.id}';openStartModal();">
+      <div style="font-weight:bold;color:var(--gold-light);">${o.name}</div>
+      <div style="font-size:0.8rem;color:var(--text-dim);margin-top:4px;">${o.desc}</div>
+    </div>`).join("");
+  document.getElementById("start-mask").classList.add("show");
+}
+function confirmNewGame() {
+  const orig = DB.origins.find(o => o.id === selOrigin) || DB.origins[0];
+  G = newDefaultState(selRoot, orig);
+  if (orig.id === "orig_01") { G.stone += 50; G.herb += 20; }
+  if (orig.id === "orig_02") { G.herb += 50; G.mats["seed_01"] = 2; }
+  if (orig.id === "orig_03") { G.stone += 100; G.ownedEq.push("eq_04"); G.eq.weapon = "eq_04"; }
+  if (orig.id === "orig_04") { G.stone += 80; G.pills["pill_01"] = 1; }
+  if (orig.id === "orig_05") { G.stone += 300; G.ownedEq.push("eq_71"); G.eq.relic = "eq_71"; }
+  if (orig.id === "orig_06") { G.stone += 120; G.ownedEq.push("eq_41"); G.eq.armor = "eq_41"; }
+  if (orig.id === "orig_07") { G.stone += 120; G.contrib += 150; }
+  if (orig.id === "orig_08") { G.stone += 80; G.ownedEq.push("eq_68"); G.eq.relic = "eq_68"; }
+  if (orig.id === "orig_09") { G.stone += 100; G.pets["pet_01"] = 1; G.activePet = "pet_01"; }
+  if (orig.id === "orig_10") { G.stone += 90; G.forgeMat += 3; }
+  if (orig.id === "orig_11") { G.stone += 100; }
+  if (orig.id === "orig_12") { G.stone += 80; G.ownedEq.push("eq_15"); G.eq.weapon = "eq_15"; }
+  document.getElementById("start-mask").classList.remove("show");
+  addLog(`你以【${selRoot.name}】與【${orig.name}】之姿正式踏入修仙界！`);
+  saveGame(); startMainLoop();
+}
+function fmt(n) {
+  if (n < 10000) return Math.floor(n).toLocaleString();
+  if (n < 1e8) return (n / 1e4).toFixed(2) + "萬";
+  if (n < 1e12) return (n / 1e8).toFixed(2) + "億";
+  return (n / 1e12).toFixed(2) + "兆";
+}
+function addLog(msg) {
+  const box = document.getElementById("game-log");
+  if (!box) return;
+  const t = new Date().toTimeString().slice(0, 8);
+  box.innerHTML = `<p><span style="color:var(--gold);">[${t}]</span> ${msg}</p>` + box.innerHTML;
+  if (box.children.length > 60) box.lastChild.remove();
+}
+function getReqQi() {
+  const rm = DB.realms[G.r] || DB.realms[0];
+  return Math.floor(rm.baseQi * Math.pow(rm.qiMult, G.lv - 1));
+}
+function calcStats() {
+  const st = {
+    qiBonus:0, stoneBonus:0, herbBonus:0, allStat:0, crit:0.05, critDmg:1.5,
+    lifesteal:0, dodge:0.02, reflect:0, armorBreak:0, regen:0, btBonus:0,
+    failReduce:0, offlineBonus:0.5, ageBonus:0, alchemyBonus:0, dualBonus:0,
+    bondBonus:0, homeBonus:0, sectBonus:0, allLuck:0
+  };
+  const addEff = (eff, v) => { if (eff && st[eff] !== undefined) st[eff] += v; };
+  if (G.root) { st.qiBonus += (G.root.qi || 0); addEff(G.root.eff, G.root.val || 0); }
+  if (G.origin) addEff(G.origin.eff, G.origin.val || 0);
+  ["weapon","armor","relic"].forEach(slot => {
+    const eq = DB.equipments.find(e => e.id === G.eq[slot]);
+    if (eq) addEff(eq.eff, eq.val);
+  });
+  DB.skills.forEach(sk => {
+    const lv = G.skills[sk.id] || 0;
+    if (lv <= 0) return;
+    if (lv >= sk.max) addEff(sk.eff, sk.res);
+    const isSlotted = (sk.type === "active" && G.activeSkill === sk.id) || (sk.type === "passive" && G.passiveSkills.includes(sk.id));
+    if (isSlotted) addEff(sk.eff, sk.b + (lv - 1) * sk.inc);
+  });
+  DB.pets.forEach(p => {
+    const lv = G.pets[p.id] || 0;
+    if (lv > 0) {
+      addEff(p.pEff, p.pb + (lv - 1) * p.pInc);
+      if (G.activePet === p.id) addEff(p.aEff, p.ab + (lv - 1) * p.aInc);
+    }
+  });
+  const bondMult = 1 + st.bondBonus;
+  DB.partners.forEach(pt => {
+    const aff = G.partners[pt.id] || 0;
+    if (aff > 0) addEff(pt.eff, (pt.b + Math.floor(aff / 20) * pt.inc) * bondMult);
+  });
+  if (G.sect) {
+    const sc = DB.sects.find(x => x.id === G.sect);
+    const rkMult = 1 + G.sectRank * 0.1;
+    if (sc) addEff(sc.eff, sc.val * rkMult);
+  }
+  DB.cities.forEach(c => { if (G.sect && G.cityOwner[c.id] === G.sect) addEff(c.eff, c.val); });
+  DB.achievements.forEach(a => { if (G.runAch[a.id]) addEff(a.eff, a.val); });
+  if (st.allLuck > 0) { st.allStat += st.allLuck; st.qiBonus += st.allLuck; st.stoneBonus += st.allLuck; st.btBonus += st.allLuck * 0.2; }
+  return st;
+}
+function calcPower(st) {
+  if (!st) st = calcStats();
+  const rm = DB.realms[G.r] || DB.realms[0];
+  let pow = G.basePow * Math.pow(rm.peakMult, G.lv - 1);
+  const forgeMult = 1 + (G.blds.bld_05 || 0) * 0.02;
+  ["weapon","armor","relic"].forEach(slot => {
+    const eq = DB.equipments.find(e => e.id === G.eq[slot]);
+    const flv = G.forge[slot] || 0;
+    if (eq) pow += eq.pow * (1 + flv * 0.1 * forgeMult);
+  });
+  if (G.activePet) {
+    const p = DB.pets.find(x => x.id === G.activePet);
+    const plv = G.pets[G.activePet] || 1;
+    const petMult = 1 + (G.blds.bld_06 || 0) * 0.05;
+    if (p) pow += p.pow * Math.pow(p.powM, plv - 1) * petMult;
+  }
+  if (Date.now() < G.dualEnd && G.mainPartner) {
+    const mp = DB.partners.find(x => x.id === G.mainPartner);
+    if (mp) pow *= (1 + mp.dualB * (1 + st.dualBonus));
+  }
+  return Math.floor(pow * (1 + st.allStat));
+}
+function calcRates(st) {
+  if (!st) st = calcStats();
+  const homeMult = 1 + st.homeBonus;
+  const b1 = G.blds.bld_01 || 1, b2 = G.blds.bld_02 || 0, b3 = G.blds.bld_03 || 0;
+  let qiSec = (1 + (b1 - 1) * 0.8) * homeMult * (1 + st.qiBonus) * Math.pow(3.2, G.r);
+  if (Date.now() < G.demonEnd) qiSec *= 0.5;
+  if (Date.now() < G.dualEnd) qiSec *= (1.35 + st.dualBonus);
+  let stoneSec = ((0.5 + b2 * 1.5) * homeMult + Math.pow(2.8, G.r) * 0.8) * (1 + st.stoneBonus);
+  let herbSec = (b3 * 0.12 * homeMult) * (1 + st.herbBonus) * Math.pow(2.4, G.r);
+  return { qiSec, stoneSec, herbSec };
+}
+function checkOfflineProgress() {
+  const now = Date.now();
+  const maxCap = 86400 + (G.offCapAdd || 0);
+  const diff = Math.min(maxCap, Math.floor((now - (G.lastTick || now)) / 1000));
+  if (diff < 60) return;
+  const st = calcStats(), rt = calcRates(st);
+  let offRate = st.offlineBonus + (now < G.offBuffEnd ? 0.25 : 0);
+  const gQi = Math.floor(rt.qiSec * diff * offRate);
+  const gStone = Math.floor(rt.stoneSec * diff * offRate);
+  const gHerb = Math.floor(rt.herbSec * diff * offRate);
+  G.qi += gQi; G.stone += gStone; G.herb += gHerb; G.elapsedSec += diff;
+  openModal(`<h3>離線閉關結算</h3><p>道友本次離線閉關共 <b>${Math.floor(diff/60)} 分鐘</b>（效率 ${(offRate*100).toFixed(0)}%）：</p>
+    <p style="margin:10px 0;color:var(--gold-light);">修為靈氣 +${fmt(gQi)}｜靈石 +${fmt(gStone)}｜靈草 +${fmt(gHerb)}</p>
+    <button class="btn btn-gold" onclick="closeModal()">收入囊中</button>`);
+}
+let selBtPill = "", useProtect = false;
+function getBtChance(st) {
+  const rm = DB.realms[G.r] || DB.realms[0];
+  let ch = rm.btRate - (G.lv - 1) * 0.04 + st.btBonus;
+  if (selBtPill) {
+    const p = DB.pills.find(x => x.id === selBtPill);
+    if (p) ch += p.val;
+  }
+  return Math.max(0.05, Math.min(0.98, ch));
+}
+function attemptBreakthrough() {
+  const req = getReqQi();
+  if (G.qi < req) return addLog("靈氣尚未圓滿，無法衝擊瓶頸！");
+  const st = calcStats(), ch = getBtChance(st);
+  if (selBtPill && (G.pills[selBtPill] || 0) > 0) G.pills[selBtPill]--;
+  else selBtPill = "";
+  const hasProt = useProtect && (G.pills["sh_b2"] || 0) > 0;
+  if (hasProt) G.pills["sh_b2"]--;
+  useProtect = false;
+  if (Math.random() <= ch) {
+    G.qi -= req;
+    if (G.lv < 10) { G.lv++; addLog(`恭喜道友突破至【${DB.realms[G.r].name}${G.lv}層】！`); }
+    else if (G.r < DB.realms.length - 1) {
+      G.r++; G.lv = 1; G.basePow = DB.realms[G.r].basePow;
+      G.maxAge = Math.floor(DB.realms[G.r].age * (1 + st.ageBonus));
+      addLog(`天劫已過！成功晉升大境界【${DB.realms[G.r].name}一層】，壽元大增！`);
+    }
+    checkAchievements();
+  } else {
+    G.stats.failBt++;
+    const loss = hasProt ? 0.1 : Math.max(0.08, 0.25 - st.failReduce);
+    G.qi = Math.floor(G.qi * (1 - loss));
+    if (!hasProt) { G.demonEnd = Date.now() + 180000; addLog(`突破失敗！靈氣損耗${Math.round(loss*100)}%，陷入走火入魔3分鐘！`); }
+    else addLog(`突破失敗！幸有天機護道符護體，未入心魔且靈氣僅損10%。`);
+  }
+  saveGame(); renderCurrentPage();
+}
+function manualMeditate() {
+  const rt = calcRates();
+  G.qi += rt.qiSec * 3;
+  renderTopAndCult();
+}
+function startMainLoop() {
+  setInterval(() => {
+    if (!G) return;
+    const st = calcStats(), rt = calcRates(st);
+    G.qi += rt.qiSec; G.stone += rt.stoneSec; G.herb += rt.herbSec;
+    G.elapsedSec++; G.age = 16 + Math.floor(G.elapsedSec / 8640);
+    processAlchemyTick();
+    if (G.elapsedSec % 10 === 0) saveGame();
+    if (G.elapsedSec % 720 === 0 && G.inbox.length < 3) triggerRandomEvent();
+    if (G.elapsedSec % 7200 === 0) processWorldTick();
+    renderTopAndCult();
+  }, 1000);
+}
+function openModal(html) { document.getElementById("modal-content").innerHTML = html; document.getElementById("modal-mask").classList.add("show"); }
+function closeModal() { document.getElementById("modal-mask").classList.remove("show"); }
+function checkDailyReset() {
+  const today = new Date().toDateString();
+  if (G.dayStr !== today) {
+    G.dayStr = today; G.dailyTasksUsed = 0; G.taskCounts = {};
+    G.towerSwept = false; G.dngUsed = 0; G.dngExtra = 0; G.shopDaily = {};
+    addLog("子時已過，天地靈氣更迭，每日宗門差事、鎮妖塔掃蕩與坊市限購已重置！");
+  }
+}
+function renderTopAndCult() {
+  if (!G) return;
+  checkDailyReset();
+  const st = calcStats(), pow = calcPower(st), rt = calcRates(st);
+  const rm = DB.realms[G.r] || DB.realms[0];
+  document.getElementById("top-realm").textContent = `${rm.name}${G.lv}層`;
+  document.getElementById("top-power").textContent = fmt(pow);
+  document.getElementById("top-stone").textContent = fmt(G.stone);
+  document.getElementById("top-herb").textContent = fmt(G.herb);
+  document.getElementById("top-age").textContent = `${G.age}/${G.maxAge}歲`;
+  document.getElementById("top-day").textContent = `第${Math.floor(G.elapsedSec / 86400) + 1}天`;
+  document.getElementById("inbox-badge").textContent = G.inbox.length;
+  if (!document.getElementById("page-cult").classList.contains("active")) return;
+  const req = getReqQi(), pctQi = Math.min(100, (G.qi / req) * 100);
+  document.getElementById("qi-bar").style.width = pctQi.toFixed(1) + "%";
+  document.getElementById("qi-text").textContent = `${fmt(G.qi)} / ${fmt(req)} (${pctQi.toFixed(1)}%)`;
+  const demonTxt = Date.now() < G.demonEnd ? `<span style="color:var(--red);">【走火入魔中：吐納減半剩${Math.ceil((G.demonEnd-Date.now())/1000)}秒】</span>` : "";
+  document.getElementById("cult-status").innerHTML = `
+    <p><span class="badge">${G.root.name}</span><span class="badge">${G.origin.name}</span> ${demonTxt}</p>
+    <p style="font-size:0.86rem;color:var(--text-dim);margin-top:4px;">吐納：<b style="color:var(--green);">+${fmt(rt.qiSec)}/秒</b>｜靈石：<b style="color:var(--gold-light);">+${fmt(rt.stoneSec)}/秒</b>｜採草：<b>+${fmt(rt.herbSec)}/秒</b></p>
+    <p style="font-size:0.86rem;margin-top:4px;">當前突破成功率：<b style="color:var(--gold-light);">${(getBtChance(st)*100).toFixed(1)}%</b></p>`;
+  const btPills = ["pill_01","pill_02","pill_03"].filter(id => (G.pills[id] || 0) > 0);
+  document.getElementById("bt-controls").innerHTML = `
+    <select onchange="selBtPill=this.value;renderTopAndCult();" style="background:#0a0d11;color:#fff;padding:4px;border:1px solid var(--border);">
+      <option value="">不使用破境丹</option>
+      ${btPills.map(id => { const p = DB.pills.find(x=>x.id===id); return `<option value="${id}" ${selBtPill===id?"selected":""}>${p.name}(剩${G.pills[id]})</option>`; }).join("")}
+    </select>
+    <label style="margin-left:8px;font-size:0.84rem;"><input type="checkbox" ${useProtect?"checked":""} onchange="useProtect=this.checked;"> 天機護道符(${G.pills["sh_b2"]||0})</label>`;
+  document.getElementById("stat-details").innerHTML = `
+    暴擊:<b>${(st.crit*100).toFixed(1)}%</b>｜暴傷:<b>${(st.critDmg*100).toFixed(0)}%</b>｜吸血:<b>${(st.lifesteal*100).toFixed(1)}%</b>｜閃避:<b>${(st.dodge*100).toFixed(1)}%</b><br>
+    反傷:<b>${(st.reflect*100).toFixed(1)}%</b>｜破甲:<b>${(st.armorBreak*100).toFixed(1)}%</b>｜回血:<b>${(st.regen*100).toFixed(1)}%/回</b>｜煉丹:<b>+${(st.alchemyBonus*100).toFixed(1)}%</b>`;
+}
+function renderGearPage() {
+  const slots = [{k:"weapon",n:"本命神兵"},{k:"armor",n:"護體仙衣"},{k:"relic",n:"鎮魂法寶"}];
+  let eqHtml = `<p style="margin-bottom:8px;">煉器強化石庫存：<b style="color:var(--gold-light);">${G.forgeMat}</b> 顆</p>`;
+  slots.forEach(s => {
+    const cur = DB.equipments.find(e => e.id === G.eq[s.k]) || DB.equipments[0];
+    const flv = G.forge[s.k] || 0, fCost = flv + 1;
+    const avail = DB.equipments.filter(e => e.slot === s.k && e.r <= G.r);
+    eqHtml += `<div class="row-item"><div><b>${s.n}：${cur.name}</b> <span class="badge">+${flv}/20</span><div style="font-size:0.8rem;color:var(--text-dim);">基礎戰力:${fmt(cur.pow)}</div></div>
+      <div><button class="btn" ${flv>=20||G.forgeMat<fCost?"disabled":""} onclick="forgeSlot('${s.k}')">強化(耗${fCost}石)</button></div></div>
+      <div style="margin:6px 0 10px;display:flex;flex-wrap:wrap;gap:4px;">${avail.map(e => {
+        const owned = G.ownedEq.includes(e.id), equipped = G.eq[s.k] === e.id;
+        return `<button class="btn ${equipped?'btn-gold':''}" onclick="equipOrBuy('${e.id}')">${e.name}${owned?(equipped?'(已裝)':'(換裝)'):`(${fmt(e.price)}靈石)`}</button>`;
+      }).join("")}</div>`;
+  });
+  document.getElementById("gear-panel").innerHTML = eqHtml;
+  let skHtml = `<p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">主修槽(1個)：<b>${G.activeSkill||"無"}</b>｜高效被動槽(${G.passiveSkills.length}/2)：<b>${G.passiveSkills.join(",")||"無"}</b></p>`;
+  DB.skills.filter(sk => sk.r <= G.r).forEach(sk => {
+    const lv = G.skills[sk.id] || 0;
+    const maxCap = Math.min(sk.max, (G.r - sk.r + 1) * sk.perR);
+    const cost = Math.floor(sk.cost * Math.pow(sk.mult, lv) * (1 - Math.min(0.4, (G.blds.bld_07||0)*0.01)));
+    const isSlot = (sk.type==="active" && G.activeSkill===sk.id) || (sk.type==="passive" && G.passiveSkills.includes(sk.id));
+    skHtml += `<div class="row-item"><div><b>${sk.name}</b> <span class="badge">${sk.type==="active"?"主修":"被動"} Lv.${lv}/${maxCap}</span>${lv>=sk.max?'<span class="badge" style="background:#166534;">已圓滿共鳴</span>':''}</div>
+      <div>${lv>0?`<button class="btn ${isSlot?'btn-gold':''}" onclick="toggleSkillSlot('${sk.id}')">${isSlot?'卸下槽位':'運轉此功'}</button>`:''}
+      <button class="btn" ${lv>=maxCap||G.stone<cost?"disabled":""} onclick="upSkill('${sk.id}')">${lv===0?'參悟':'升級'}(${fmt(cost)})</button></div></div>`;
+  });
+  document.getElementById("skill-panel").innerHTML = skHtml;
+}
+function forgeSlot(k) { const c = (G.forge[k]||0)+1; if (G.forgeMat>=c && c<=20) { G.forgeMat-=c; G.forge[k]=c; G.stats.forge++; checkAchievements(); renderGearPage(); } }
+function equipOrBuy(id) {
+  const eq = DB.equipments.find(e => e.id === id);
+  if (!G.ownedEq.includes(id)) { if (G.stone < eq.price) return addLog("靈石不足！"); G.stone -= eq.price; G.ownedEq.push(id); }
+  G.eq[eq.slot] = id; renderGearPage();
+}
+function upSkill(id) {
+  const sk = DB.skills.find(s => s.id === id), lv = G.skills[id] || 0;
+  const cost = Math.floor(sk.cost * Math.pow(sk.mult, lv) * (1 - Math.min(0.4, (G.blds.bld_07||0)*0.01)));
+  if (G.stone < cost) return;
+  G.stone -= cost; G.skills[id] = lv + 1;
+  if (lv === 0) toggleSkillSlot(id);
+  checkAchievements(); renderGearPage();
+}
+function toggleSkillSlot(id) {
+  const sk = DB.skills.find(s => s.id === id);
+  if (sk.type === "active") G.activeSkill = (G.activeSkill === id ? null : id);
+  else {
+    if (G.passiveSkills.includes(id)) G.passiveSkills = G.passiveSkills.filter(x => x !== id);
+    else { if (G.passiveSkills.length >= 2) G.passiveSkills.shift(); G.passiveSkills.push(id); }
+  }
+  renderGearPage();
+}
+function renderHomePage() {
+  let bHtml = "";
+  DB.buildings.filter(b => b.r <= G.r).forEach(b => {
+    const lv = G.blds[b.id] || 0, maxCap = Math.min(b.max, (G.r - b.r + 1) * b.perR);
+    const cost = Math.floor(b.cost * Math.pow(b.mult, lv));
+    bHtml += `<div class="row-item"><div><b>${b.name}</b> <span class="badge">Lv.${lv}/${maxCap}</span><div style="font-size:0.8rem;color:var(--text-dim);">${b.desc}</div></div>
+      <button class="btn" ${lv>=maxCap||G.stone<cost?"disabled":""} onclick="upBld('${b.id}')">擴建(${fmt(cost)}靈石)</button></div>`;
+  });
+  document.getElementById("home-panel").innerHTML = bHtml;
+  const maxPlots = Math.min(9, 2 + Math.floor((G.blds.bld_03 || 0) / 6));
+  while (G.farmPlots.length < maxPlots) G.farmPlots.push({ seed: null, end: 0 });
+  const availSeeds = DB.seeds.filter(s => s.r <= G.r);
+  let fHtml = `<p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">已開墾靈田：<b>${maxPlots}/9 塊</b>（升級本命靈藥園每6級多開1塊）</p><div class="grid-3">`;
+  G.farmPlots.forEach((p, idx) => {
+    if (!p.seed) {
+      fHtml += `<div class="card" style="margin:0;"><b>第${idx+1}號靈田（空閒）</b>
+        <select id="sel-seed-${idx}" style="width:100%;margin:6px 0;background:#0a0d11;color:#fff;padding:4px;border:1px solid var(--border);">
+          ${availSeeds.map(s => `<option value="${s.id}">${s.name}(${fmt(s.cost)}靈石/庫存${G.mats[s.id]||0})</option>`).join("")}
+        </select><button class="btn btn-gold" style="width:100%;" onclick="plantPlot(${idx})">播種</button></div>`;
+    } else {
+      const sd = DB.seeds.find(s => s.id === p.seed), left = Math.max(0, Math.ceil((p.end - Date.now()) / 1000));
+      fHtml += `<div class="card" style="margin:0;"><b>第${idx+1}號：${sd.name}</b>
+        <div style="font-size:0.82rem;margin:6px 0;color:${left===0?'var(--green)':'var(--text-dim)'};">${left===0?"已成熟！可隨時採收":`剩餘 ${left} 秒成熟`}</div>
+        <button class="btn ${left===0?'btn-gold':''}" style="width:100%;" ${left>0?"disabled":""} onclick="harvestPlot(${idx})">採收靈草</button></div>`;
+    }
+  });
+  document.getElementById("farm-panel").innerHTML = fHtml + `</div>`;
+}
+function upBld(id) {
+  const b = DB.buildings.find(x => x.id === id), lv = G.blds[id] || 0;
+  const cost = Math.floor(b.cost * Math.pow(b.mult, lv));
+  if (G.stone < cost) return;
+  G.stone -= cost; G.blds[id] = lv + 1; checkAchievements(); renderHomePage();
+}
+function plantPlot(idx) {
+  const sid = document.getElementById(`sel-seed-${idx}`).value, sd = DB.seeds.find(s => s.id === sid);
+  if ((G.mats[sid] || 0) > 0) G.mats[sid]--;
+  else if (G.stone >= sd.cost) G.stone -= sd.cost;
+  else return addLog("靈石與種子皆不足！");
+  G.farmPlots[idx] = { seed: sid, end: Date.now() + sd.sec * 1000 }; renderHomePage();
+}
+function harvestPlot(idx) {
+  const p = G.farmPlots[idx]; if (!p.seed || Date.now() < p.end) return;
+  const sd = DB.seeds.find(s => s.id === p.seed), st = calcStats();
+  const hGain = Math.floor(sd.herb * (1 + st.herbBonus));
+  G.herb += hGain;
+  if (sd.mat && sd.mat !== "無") G.mats[sd.mat] = (G.mats[sd.mat] || 0) + 1;
+  G.farmPlots[idx] = { seed: null, end: 0 }; G.stats.harvest++; checkAchievements();
+  addLog(`採收【${sd.name}】，獲得基礎靈草 +${fmt(hGain)}${sd.mat&&sd.mat!=="無"?" 及 "+sd.mat+"×1":""}！`);
+  renderHomePage();
+}
+function parseMatReq(raw) {
+  if (!raw || raw === "無") return [];
+  return raw.split("+").map(part => {
+    const m = part.trim().match(/^(.+?)[×x*](\d+)$/);
+    return m ? { name: m[1].trim(), count: parseInt(m[2]) } : { name: part.trim(), count: 1 };
+  });
+}
+function processAlchemyTick() {
+  if (!G.alchemyQueue.length) return;
+  const cur = G.alchemyQueue[0];
+  if (Date.now() < cur.end) return;
+  const p = DB.pills.find(x => x.id === cur.id), st = calcStats();
+  const rate = Math.min(0.98, p.rate + st.alchemyBonus + (G.blds.bld_04 || 0) * 0.01);
+  if (Math.random() <= rate) {
+    const qty = Math.random() <= 0.12 ? 2 : 1;
+    G.pills[p.id] = (G.pills[p.id] || 0) + qty; G.stats.refine += qty; checkAchievements();
+    addLog(`地火丹爐開蓋！【${p.name}】煉製成功（獲 ${qty} 顆）！`);
+  } else addLog(`一陣焦煙冒出，【${p.name}】煉製失敗炸爐了。`);
+  G.alchemyQueue.shift();
+  if (G.alchemyQueue.length) {
+    const nxt = DB.pills.find(x => x.id === G.alchemyQueue[0].id);
+    G.alchemyQueue[0].end = Date.now() + nxt.sec * 1000;
+  }
+}
+function renderAlchemyPage() {
+  const bLv = G.blds.bld_04 || 0;
+  const maxQ = 1 + Math.floor(bLv / 5);
+  let qHtml = `<p style="margin-bottom:8px;">地火煉丹房 Lv.${bLv}｜排程佇列：<b>${G.alchemyQueue.length}/${maxQ} 爐</b>｜稀有材料：${Object.entries(G.mats).filter(x=>!x[0].startsWith("seed_")&&x[1]>0).map(x=>`${x[0]}×${x[1]}`).join("、")||"無"}</p>`;
+  if (G.alchemyQueue.length) {
+    const cP = DB.pills.find(x => x.id === G.alchemyQueue[0].id);
+    const left = Math.max(0, Math.ceil((G.alchemyQueue[0].end - Date.now()) / 1000));
+    qHtml += `<div class="card" style="background:#121820;">正在煉製：<b>${cP.name}</b>（剩餘 ${left} 秒）｜排隊中：${G.alchemyQueue.length - 1} 爐</div>`;
+  }
+  DB.pills.filter(p => p.r <= G.r).forEach(p => {
+    const reqs = parseMatReq(p.matRaw), locked = bLv < p.bldLv;
+    const hasMats = reqs.every(rq => (G.mats[rq.name] || 0) >= rq.count);
+    const canCraft = !locked && G.alchemyQueue.length < maxQ && G.herb >= p.herb && G.stone >= p.stone && hasMats;
+    qHtml += `<div class="row-item"><div><b>${p.name}</b> <span class="badge">庫存:${G.pills[p.id]||0}</span> <span class="badge">需丹房Lv.${p.bldLv}</span>
+      <div style="font-size:0.8rem;color:var(--text-dim);">${p.desc}｜耗:${fmt(p.herb)}草+${fmt(p.stone)}石${reqs.length?"+"+p.matRaw:""}</div></div>
+      <div style="display:flex;gap:4px;">
+        <button class="btn btn-gold" ${!canCraft?"disabled":""} onclick="queuePill('${p.id}',1)">煉1爐</button>
+        <button class="btn" ${!canCraft?"disabled":""} onclick="queuePill('${p.id}',5)">批量排程</button>
+        ${(G.pills[p.id]||0)>0&&p.eff!=="bt"?`<button class="btn" onclick="usePill('${p.id}')">服用</button>`:""}
+      </div></div>`;
+  });
+  document.getElementById("alchemy-panel").innerHTML = qHtml;
+}
+function queuePill(id, cnt) {
+  const p = DB.pills.find(x => x.id === id), maxQ = 1 + Math.floor((G.blds.bld_04||0)/5);
+  const reqs = parseMatReq(p.matRaw);
+  for (let i = 0; i < cnt; i++) {
+    if (G.alchemyQueue.length >= maxQ || G.herb < p.herb || G.stone < p.stone || !reqs.every(rq => (G.mats[rq.name]||0) >= rq.count)) break;
+    G.herb -= p.herb; G.stone -= p.stone; reqs.forEach(rq => G.mats[rq.name] -= rq.count);
+    const startNow = G.alchemyQueue.length === 0;
+    G.alchemyQueue.push({ id, end: startNow ? Date.now() + p.sec * 1000 : 0 });
+  }
+  renderAlchemyPage();
+}
+function usePill(id) {
+  const p = DB.pills.find(x => x.id === id); if (!p || (G.pills[id]||0) <= 0) return;
+  if (p.eff === "failReduce") { if (Date.now() >= G.demonEnd) return addLog("目前道心清明，無需服用清心鎮魔丹。"); G.demonEnd = 0; }
+  else if (p.eff === "allStat") { const k = G.r + "_" + id; if ((G.pillUsedR[k]||0) >= 10) return addLog("本大境界服用已達10顆上限！"); G.pillUsedR[k] = (G.pillUsedR[k]||0) + 1; G.basePow += p.val; }
+  else if (p.eff === "ageBonus") { if ((G.pillUsedLife[id]||0) >= 5) return addLog("此延壽仙丹生涯服用已達上限！"); G.pillUsedLife[id] = (G.pillUsedLife[id]||0) + 1; G.maxAge += p.val; }
+  G.pills[id]--; addLog(`服下【${p.name}】，藥力化開，修為根基更加深厚！`); renderAlchemyPage();
+}
+function renderCompanionPage() {
+  let petHtml = `<p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">已馴服靈寵皆提供常駐光環；出戰欄限選 <b>1 隻</b>（當前出戰：<b>${G.activePet||"無"}</b>）</p>`;
+  DB.pets.filter(p => p.r <= G.r).forEach(p => {
+    const lv = G.pets[p.id] || 0, maxCap = Math.min(p.max, (G.r - p.r + 1) * p.perR);
+    const fCost = Math.floor(p.feed * Math.pow(p.fMult, lv));
+    petHtml += `<div class="row-item"><div><b>${p.name}</b> <span class="badge">${p.tier} Lv.${lv}/${maxCap}</span><div style="font-size:0.8rem;color:var(--text-dim);">出戰基礎戰力:${fmt(p.pow*Math.pow(p.powM,Math.max(0,lv-1)))}</div></div>
+      <div>${lv===0?`<button class="btn btn-gold" ${G.stone<p.cost?"disabled":""} onclick="tamePet('${p.id}')">馴服(${fmt(p.cost)})</button>`:
+      `<button class="btn ${G.activePet===p.id?'btn-gold':''}" onclick="G.activePet='${p.id}';renderCompanionPage();">${G.activePet===p.id?'出戰中':'設為出戰'}</button>
+       <button class="btn" ${lv>=maxCap||G.stone<fCost?"disabled":""} onclick="feedPet('${p.id}')">餵養(${fmt(fCost)})</button>`}</div></div>`;
+  });
+  document.getElementById("pet-panel").innerHTML = petHtml;
+  const dualLeft = Math.max(0, Math.ceil((G.dualEnd - Date.now()) / 1000)), cdLeft = Math.max(0, Math.ceil((G.dualCdEnd - Date.now()) / 1000));
+  let ptHtml = `<p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">本命道侶：<b>${G.mainPartner||"未冊封"}</b>｜雙修增益：${dualLeft>0?`<b style="color:var(--green);">生效中(${dualLeft}秒)</b>`:(cdLeft>0?`冷卻中(${cdLeft}秒)`:"就緒可雙修")}</p>`;
+  DB.partners.filter(pt => pt.r <= G.r).forEach(pt => {
+    const aff = G.partners[pt.id] || 0, isMain = G.mainPartner === pt.id;
+    ptHtml += `<div class="row-item"><div><b>${pt.name}</b> <span class="badge">${pt.title}</span> <span class="badge">好感:${aff}</span><div style="font-size:0.8rem;color:var(--text-dim);">偏好:${pt.gift}｜${pt.perk}</div></div>
+      <div style="display:flex;gap:4px;">${aff===0?`<button class="btn btn-gold" ${G.stone<pt.cost?"disabled":""} onclick="wooPartner('${pt.id}')">結緣(${fmt(pt.cost)})</button>`:
+      `<button class="btn" onclick="giftPartner('${pt.id}')">贈禮</button>
+       <button class="btn ${isMain?'btn-gold':''}" onclick="setMainPartner('${pt.id}')">${isMain?'本命道侶':'立為本命'}</button>
+       ${isMain?`<button class="btn btn-gold" ${cdLeft>0?"disabled":""} onclick="startDualCult()">雙修</button>`:""}`}</div></div>`;
+  });
+  document.getElementById("partner-panel").innerHTML = ptHtml;
+}
+function tamePet(id) { const p = DB.pets.find(x=>x.id===id); if (G.stone>=p.cost) { G.stone-=p.cost; G.pets[id]=1; if(!G.activePet) G.activePet=id; checkAchievements(); renderCompanionPage(); } }
+function feedPet(id) { const p = DB.pets.find(x=>x.id===id), lv = G.pets[id]||0, c = Math.floor(p.feed*Math.pow(p.fMult,lv)); if (G.stone>=c) { G.stone-=c; G.pets[id]=lv+1; renderCompanionPage(); } }
+function wooPartner(id) { const pt = DB.partners.find(x=>x.id===id); if (G.stone>=pt.cost) { G.stone-=pt.cost; G.partners[id]=20; if(!G.mainPartner) G.mainPartner=id; renderCompanionPage(); } }
+function giftPartner(id) {
+  const pt = DB.partners.find(x=>x.id===id);
+  if ((G.mats["sh_gift"]||0)>0) { G.mats["sh_gift"]--; G.partners[id]+=50; addLog(`贈送【姻緣同心玉佩】予${pt.name}，好感度大增+50！`); }
+  else if (G.herb>=50) { G.herb-=50; G.partners[id]+=15; addLog(`採摘靈花贈予${pt.name}，好感度+15。`); }
+  else return addLog("需要50株基礎靈草或姻緣同心玉佩方可贈禮！");
+  renderCompanionPage();
+}
+function setMainPartner(id) {
+  if (G.mainPartner && G.mainPartner !== id) { G.partners[G.mainPartner] = Math.max(10, Math.floor((G.partners[G.mainPartner]||20)*0.7)); addLog("更換本命道侶，原道侶心生微怨好感下降30%。"); }
+  G.mainPartner = id; renderCompanionPage();
+}
+function startDualCult() {
+  if (!G.mainPartner || Date.now() < G.dualCdEnd) return;
+  const pt = DB.partners.find(x=>x.id===G.mainPartner), cdRed = Math.min(0.3, (G.blds.bld_08||0)*0.01);
+  G.dualEnd = Date.now() + pt.dur * 1000; G.dualCdEnd = Date.now() + Math.floor(pt.cd * (1 - cdRed)) * 1000;
+  G.partners[pt.id] += 10; checkAchievements(); addLog(`與本命道侶【${pt.name}】陰陽雙修，戰力與吐納大幅暴漲（持續${pt.dur}秒）！`);
+  renderCompanionPage();
+}
+function renderSectPage() {
+  if (!G.sect) {
+    document.getElementById("sect-panel").innerHTML = `<p style="margin-bottom:8px;">尚未拜入任何宗門，可依當前境界選擇天下十八大派：</p>` +
+      DB.sects.filter(s => s.r <= G.r).map(s => `<div class="row-item"><div><b>${s.name}</b> <span class="badge">弟子:${G.sectPop[s.id]||s.pop}人</span><div style="font-size:0.8rem;color:var(--text-dim);">${s.desc}</div></div>
+        <button class="btn btn-gold" onclick="joinSect('${s.id}')">拜入山門</button></div>`).join("");
+    document.getElementById("tourney-panel").innerHTML = `<p style="color:var(--text-dim);">拜入宗門後解鎖動態人數淘汰大比與本派仙人榜名錄。</p>`;
+    return;
+  }
+  const sc = DB.sects.find(x => x.id === G.sect), rk = DB.sectRanks[G.sectRank], nxtRk = DB.sectRanks[G.sectRank + 1];
+  const pop = G.sectPop[G.sect] || sc.pop;
+  let sHtml = `<p><b>${sc.name}</b>（弟子總數：<b style="color:var(--gold-light);">${pop} 人</b>）｜職位：<span class="badge">${rk.name}</span>｜貢獻：<b style="color:var(--green);">${fmt(G.contrib)}</b></p>
+    <p style="font-size:0.82rem;color:var(--text-dim);margin:6px 0;">${sc.desc}｜今日差事：${G.dailyTasksUsed}/${rk.dailyMax}</p>
+    <div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;">
+      ${nxtRk?`<button class="btn btn-gold" onclick="promoteSectRank()">晉升${nxtRk.name}(扣${fmt(nxtRk.cost)}貢獻/守關戰力${fmt(nxtRk.guard)})</button>`:'<span class="badge">已登頂一派掌門</span>'}
+      <button class="btn btn-red" onclick="betraySect()">叛離宗門(扣50%貢獻)</button></div>`;
+  DB.sectTasks.filter(t => t.r <= G.r).forEach(t => {
+    const used = G.taskCounts[t.id] || 0;
+    sHtml += `<div class="row-item"><div><b>${t.name}</b> <span class="badge">${used}/${t.lim}次</span><div style="font-size:0.8rem;color:var(--text-dim);">賞：${fmt(t.c)}貢獻 + ${fmt(t.s)}靈石</div></div>
+      <button class="btn" ${used>=t.lim||G.dailyTasksUsed>=rk.dailyMax?"disabled":""} onclick="doSectTask('${t.id}')">領命執行</button></div>`;
+  });
+  document.getElementById("sect-panel").innerHTML = sHtml;
+  const bracket = pop < 300 ? "16強(4輪)" : (pop < 800 ? "32強(5輪)" : (pop < 2000 ? "64強(6輪)" : "128強(7輪)"));
+  document.getElementById("tourney-panel").innerHTML = `<p style="font-size:0.84rem;margin-bottom:8px;">依本派當前 <b>${pop} 名弟子</b>，本屆大比自動採【<b style="color:var(--gold-light);">${bracket}</b>】單敗淘汰賽制：</p>` +
+    DB.tourneys.filter(t => t.r <= G.r).map(t => {
+      const cd = Math.max(0, Math.ceil(((G.tourneyCd[t.id]||0) - Date.now()) / 1000));
+      return `<div class="row-item"><div><b>${t.name}</b><div style="font-size:0.8rem;color:var(--text-dim);">決賽戰力:${fmt(t.pow)}｜${t.desc}</div></div>
+        <button class="btn btn-gold" ${cd>0?"disabled":""} onclick="runTourney('${t.id}')">${cd>0?`冷卻${Math.ceil(cd/60)}分`:'報名參戰'}</button></div>`;
+    }).join("");
+  const mates = getAll1000Ranks().filter(n => n.sect.includes(sc.name)).slice(0, 8);
+  document.getElementById("sect-rank-panel").innerHTML = `<h4>本派仙人榜在榜名宿（點擊切磋/請教）</h4>` +
+    mates.map(m => `<div class="row-item"><span>#${m.rank} <b>${m.name}</b> (戰力:${fmt(m.pow)})</span><button class="btn" onclick="duelNpc('${m.id}')">切磋論道</button></div>`).join("");
+}
+function joinSect(id) { G.sect = id; G.sectRank = 0; addLog(`正式拜入【${DB.sects.find(s=>s.id===id).name}】，成為記名弟子！`); renderSectPage(); }
+function betraySect() { if (!confirm("確定叛離宗門？將扣除50%門派貢獻並重置職位！")) return; G.contrib = Math.floor(G.contrib*0.5); G.sect = null; G.sectRank = 0; G.stats.betray++; checkAchievements(); renderSectPage(); }
+function promoteSectRank() {
+  const nxt = DB.sectRanks[G.sectRank + 1]; if (!nxt || G.r < nxt.r || G.contrib < nxt.cost) return addLog("境界或門派貢獻不足，無法申請晉升！");
+  if (calcPower() < nxt.guard) return addLog(`晉升考核失敗！守關長老戰力高達 ${fmt(nxt.guard)}，請提升戰力再來！`);
+  G.contrib -= nxt.cost; G.sectRank++; checkAchievements(); addLog(`通過考核試煉！正式晉升為【${nxt.name}】！`); renderSectPage();
+}
+function doSectTask(id) {
+  const t = DB.sectTasks.find(x => x.id === id), rk = DB.sectRanks[G.sectRank];
+  if ((G.taskCounts[id]||0) >= t.lim || G.dailyTasksUsed >= rk.dailyMax) return;
+  G.taskCounts[id] = (G.taskCounts[id]||0) + 1; G.dailyTasksUsed++; G.contrib += t.c; G.stone += t.s; G.stats.taskDone++;
+  checkAchievements(); addLog(`完成差事【${t.name}】，獲貢獻+${fmt(t.c)}、靈石+${fmt(t.s)}。`); renderSectPage();
+}
+function runTourney(id) {
+  const t = DB.tourneys.find(x => x.id === id), pop = G.sectPop[G.sect] || 300;
+  const rounds = pop < 300 ? 4 : (pop < 800 ? 5 : (pop < 2000 ? 6 : 7));
+  const myP = calcPower(), mult = 1 + (rounds - 4) * 0.25;
+  G.tourneyCd[id] = Date.now() + t.cd * 1000;
+  for (let i = 1; i <= rounds; i++) {
+    const oppP = Math.floor(t.pow * (0.55 + (i / rounds) * 0.45));
+    if (myP < oppP * (0.9 + Math.random() * 0.2)) { addLog(`止步於【${t.name}】第 ${i}/${rounds} 輪淘汰賽，獲參與慰問靈石 +${fmt(Math.floor(t.s*0.2*i))}。`); G.stone += Math.floor(t.s*0.2*i); return renderSectPage(); }
+  }
+  const cWin = Math.floor(t.c * mult), sWin = Math.floor(t.s * mult);
+  G.contrib += cWin; G.stone += sWin; addLog(`連勝 ${rounds} 輪奪得【${t.name}】總冠軍！獲貢獻+${fmt(cWin)}、靈石+${fmt(sWin)}！`); renderSectPage();
+}
+let selCityId = "city_01", mapZoom = 1;
+function setMapZoom(z) {
+  mapZoom = z;
+  const cv = document.getElementById("map-canvas");
+  if (cv) { cv.style.width = Math.round(1050 * z) + "px"; cv.style.height = Math.round(720 * z) + "px"; }
+}
+function calcArmyPower(sectId) {
+  if (!sectId) return 0;
+  const sc = DB.sects.find(s => s.id === sectId), pop = G.sectPop[sectId] || (sc ? sc.pop : 250);
+  const ownedCount = DB.cities.filter(c => G.cityOwner[c.id] === sectId).length;
+  const rkMult = (G.sect === sectId) ? DB.sectRanks[G.sectRank].armyMult : 2.2;
+  return Math.floor((120 + (sc ? sc.r * 180 : 100)) * (pop / 200) * rkMult * (1 + ownedCount * 0.08));
+}
+function renderMapPage() {
+  const myOwned = G.sect ? DB.cities.filter(c => G.cityOwner[c.id] === G.sect) : [];
+  const warnTxt = myOwned.length > 8 ? `<span style="color:var(--red);">【天下圍剿】佔領${myOwned.length}據點，朝廷與諸派聯軍100%發動四面圍攻！</span>` :
+                  (myOwned.length > 5 ? `<span style="color:#fbbf24;">【木秀於林】佔領${myOwned.length}據點，周邊門派已結盟提高攻城頻率！</span>` : `安全疆域(${myOwned.length}/5據點)`);
+  document.getElementById("map-status").innerHTML = G.sect ?
+    `本派遠征軍戰力：<b style="color:var(--gold-light);">${fmt(calcArmyPower(G.sect))}</b>｜${warnTxt}` :
+    `<span style="color:var(--text-dim);">尚未拜入宗門，僅可觀摩天下大勢（拜師後方可率領宗門遠征軍攻城略地）。</span>`;
+  let linesSvg = "";
+  DB.cities.forEach(c => {
+    c.adj.forEach(aid => {
+      if (c.id < aid) {
+        const t = DB.cities.find(x => x.id === aid);
+        if (t) linesSvg += `<line x1="${c.x}%" y1="${c.y}%" x2="${t.x}%" y2="${t.y}%" stroke="#334155" stroke-width="1.5"/>`;
+      }
+    });
+  });
+  document.getElementById("map-lines").innerHTML = linesSvg;
+  document.getElementById("map-nodes").innerHTML = DB.cities.map(c => {
+    const ow = G.cityOwner[c.id], cls = (ow ? (ow === G.sect ? "mine" : "enemy") : "") + (c.id === selCityId ? " selected" : "");
+    const scName = ow ? (DB.sects.find(s => s.id === ow)?.name.slice(0,2) || "") : "";
+    return `<div class="map-node ${cls}" style="left:${c.x}%;top:${c.y}%;" onclick="selCityId='${c.id}';renderMapPage();">${c.name}${scName?`[${scName}]`:""}</div>`;
+  }).join("");
+  const cur = DB.cities.find(c => c.id === selCityId) || DB.cities[0], ow = G.cityOwner[cur.id];
+  const owName = ow ? DB.sects.find(s => s.id === ow)?.name : "無主/朝廷駐軍";
+  const defPow = cur.def + (G.cityDefAdd[cur.id] || 0) + (ow ? Math.floor(calcArmyPower(ow) * 0.4) : 0);
+  const canAttack = G.sect && ow !== G.sect && cur.adj.some(aid => G.cityOwner[aid] === G.sect);
+  document.getElementById("city-detail").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+      <div><b>${cur.name}</b> <span class="badge">${owName}</span>｜守軍戰力：<b style="color:var(--red);">${fmt(defPow)}</b>｜稅收:${cur.tax}倍・募兵+${cur.rec}人/2時｜光環:${cur.desc||"總壇根基"}</div>
+      <div>${canAttack ? `<button class="btn btn-red" onclick="attackCity('${cur.id}')">率軍攻打(耗50貢獻)</button>` : ""}
+      ${G.sect && ow === G.sect ? `<button class="btn" onclick="fortifyCity('${cur.id}')">修築城防(+200守軍/耗5000靈石)</button>` : ""}</div>
+    </div>`;
+}
+function attackCity(cid) {
+  const c = DB.cities.find(x => x.id === cid); if (!G.sect || G.contrib < 50) return addLog("門派貢獻不足50點，無法調動遠征軍！");
+  G.contrib -= 50;
+  const ow = G.cityOwner[cid], myA = calcArmyPower(G.sect), defA = c.def + (G.cityDefAdd[cid]||0) + (ow ? Math.floor(calcArmyPower(ow)*0.4) : 0);
+  if (myA >= defA * (0.85 + Math.random() * 0.3)) {
+    G.cityOwner[cid] = G.sect; G.cityDefAdd[cid] = 0; checkAchievements();
+    addLog(`大捷！率領宗門遠征軍攻克【${c.name}】，全宗獲得該城光環與稅收募兵加成！`);
+  } else addLog(`攻打【${c.name}】失利！敵軍守備森嚴（守軍${fmt(defA)}），遠征軍暫且撤回休整。`);
+  renderMapPage();
+}
+function fortifyCity(cid) { if (G.stone < 5000) return addLog("靈石不足5,000！"); G.stone -= 5000; G.cityDefAdd[cid] = (G.cityDefAdd[cid]||0) + 200; addLog("修築城防工事，該城守軍戰力永久+200！"); renderMapPage(); }
+function processWorldTick() {
+  DB.sects.forEach(s => {
+    const owned = DB.cities.filter(c => G.cityOwner[c.id] === s.id);
+    const rec = owned.reduce((sum, c) => sum + c.rec, 0), pop = G.sectPop[s.id] || s.pop;
+    G.sectPop[s.id] = Math.max(120, Math.floor(pop + rec - pop * 0.012));
+  });
+}
+function runMultiBattle(enemies, st, myP) {
+  let myHp = myP * 5, maxHp = myHp;
+  let foes = enemies.map(p => ({ p, hp: p * 4 }));
+  for (let round = 1; round <= 25; round++) {
+    const target = foes.find(f => f.hp > 0);
+    if (!target) return { win: true, count: enemies.length };
+    let dmg = myP * (1 + st.armorBreak * 0.5);
+    if (Math.random() <= st.crit) dmg *= st.critDmg;
+    target.hp -= dmg;
+    myHp = Math.min(maxHp, myHp + dmg * st.lifesteal + maxHp * st.regen);
+    for (const f of foes) {
+      if (f.hp <= 0) continue;
+      if (Math.random() > st.dodge) {
+        myHp -= f.p;
+        if (st.reflect > 0) f.hp -= f.p * st.reflect;
+      }
+      if (myHp <= 0) return { win: false, count: enemies.length };
+    }
+  }
+  return { win: myHp > 0, count: enemies.length };
+}
+function renderExplorePage() {
+  document.getElementById("adv-panel").innerHTML = DB.adventures.filter(a => a.r <= G.r).map(a => {
+    const cd = Math.max(0, Math.ceil(((G.advCd[a.id]||0) - Date.now()) / 1000));
+    return `<div class="row-item"><div><b>${a.name}</b> <span class="badge">推薦戰力:${fmt(a.recPow)}</span> <span class="badge">${a.minE}~${a.maxE}敵圍攻</span>
+      <div style="font-size:0.8rem;color:var(--text-dim);">盤纏:${fmt(a.cost)}靈石｜戰利品:${a.poolDesc}</div></div>
+      <button class="btn btn-gold" ${cd>0||G.stone<a.cost?"disabled":""} onclick="doAdventure('${a.id}')">${cd>0?`調息${cd}秒`:'出發歷練'}</button></div>`;
+  }).join("");
+  const tierIdx = Math.min(9, Math.floor((G.towerFloor - 1) / 10)), tw = DB.towers[tierIdx];
+  const flInTier = ((G.towerFloor - 1) % 10) + 1;
+  const fPow = Math.floor(tw.minP + (tw.maxP - tw.minP) * ((flInTier - 1) / 9));
+  let tdHtml = `<div class="card" style="background:#121820;"><b>鎮妖塔當前進度：第 ${G.towerFloor} / 100 層</b>（預估守軍戰力：${fmt(fPow)}）
+    <div style="font-size:0.8rem;color:var(--text-dim);margin:4px 0;">逢五層：${tw.f5}｜逢十王關：${tw.f10}</div>
+    <button class="btn btn-gold" ${G.towerFloor>100?"disabled":""} onclick="fightTower()">挑戰第${G.towerFloor}層</button>
+    <button class="btn" ${G.towerSwept||G.towerFloor<=1?"disabled":""} onclick="sweepTower()">${G.towerSwept?'今日已掃蕩':`每日掃蕩(${fmt(tw.sweepS*Math.max(1,tierIdx))}靈石)`}</button></div>`;
+  const dngMax = 2 + (G.dngExtra || 0);
+  tdHtml += `<p style="margin:8px 0 6px;"><b>古修地宮10步尋寶</b>（今日剩餘：${Math.max(0, dngMax - G.dngUsed)}/${dngMax} 次）</p>` +
+    DB.dungeons.filter(d => d.r <= G.r).map(d => `<div class="row-item"><div><b>${d.name}</b><div style="font-size:0.8rem;color:var(--text-dim);">${d.reward}</div></div>
+      <button class="btn btn-gold" ${G.dngUsed>=dngMax?"disabled":""} onclick="enterDungeon('${d.id}')">進入地宮</button></div>`).join("");
+  document.getElementById("tower-dng-panel").innerHTML = tdHtml;
+}
+function doAdventure(id) {
+  const a = DB.adventures.find(x => x.id === id); if (G.stone < a.cost) return;
+  G.stone -= a.cost; const st = calcStats(), myP = calcPower(st);
+  const ambRate = Math.min(0.85, Math.max(0.15, a.ambush + (myP < a.recPow ? 0.25 : (myP >= a.recPow*1.5 ? -0.15 : 0))));
+  let mult = 1, cdMult = 1;
+  if (Math.random() <= ambRate) {
+    const cnt = a.minE + Math.floor(Math.random() * (a.maxE - a.minE + 1));
+    const foes = Array.from({length: cnt}, () => Math.floor(a.ePow[0] + Math.random()*(a.ePow[1]-a.ePow[0])));
+    const res = runMultiBattle(foes, st, myP);
+    if (!res.win) { G.qi = Math.floor(G.qi * 0.97); G.advCd[id] = Date.now() + a.cd * 2000; addLog(`在【${a.name}】遭 ${cnt} 隻妖獸圍攻重傷逃回！靈氣損耗3%且冷卻加倍。`); return renderExplorePage(); }
+    if (cnt >= 4) G.stats.winMulti++;
+    mult = 1 + (cnt - 1) * 0.25;
+  }
+  const sGain = Math.floor((a.s[0] + Math.random()*(a.s[1]-a.s[0])) * mult);
+  G.stone += sGain; G.advCd[id] = Date.now() + a.cd * 1000;
+  if (Math.random() < 0.25) G.forgeMat++;
+  checkAchievements(); addLog(`探索【${a.name}】凱旋（倍率${mult.toFixed(2)}x），獲得靈石 +${fmt(sGain)}！`); renderExplorePage();
+}
+function fightTower() {
+  if (G.towerFloor > 100) return;
+  const tierIdx = Math.floor((G.towerFloor - 1) / 10), tw = DB.towers[tierIdx], fl = ((G.towerFloor - 1) % 10) + 1;
+  const baseP = Math.floor(tw.minP + (tw.maxP - tw.minP) * ((fl - 1) / 9));
+  const foes = fl === 10 ? [Math.floor(baseP*0.8), Math.floor(baseP*0.25), Math.floor(baseP*0.25)] : (fl === 5 ? [Math.floor(baseP*0.45), Math.floor(baseP*0.45), Math.floor(baseP*0.45)] : [baseP]);
+  const st = calcStats(), res = runMultiBattle(foes, st, calcPower(st));
+  if (!res.win) return addLog(`挑戰鎮妖塔第 ${G.towerFloor} 層失利，請強化神兵功法再來！`);
+  const sRw = Math.floor(tw.sweepS * 0.4 * fl); G.stone += sRw;
+  if (fl === 10) G.forgeMat += tw.fMat;
+  addLog(`成功通關鎮妖塔第 ${G.towerFloor} 層！獲得首通靈石 +${fmt(sRw)}！`);
+  G.towerFloor++; checkAchievements(); renderExplorePage();
+}
+function sweepTower() {
+  if (G.towerSwept || G.towerFloor <= 1) return;
+  const tierIdx = Math.max(0, Math.floor((G.towerFloor - 2) / 10)), tw = DB.towers[tierIdx];
+  G.towerSwept = true; G.stone += tw.sweepS; G.forgeMat += tw.sweepF;
+  addLog(`鎮妖塔每日掃蕩完成！獲得靈石 +${fmt(tw.sweepS)}、強化石 +${tw.sweepF}。`); renderExplorePage();
+}
+function enterDungeon(id) {
+  const d = DB.dungeons.find(x => x.id === id); G.dngUsed++; G.stats.dngWin++;
+  const sGain = Math.floor(2500 * Math.pow(6.5, d.r)), fGain = 5 + d.r * 12;
+  G.stone += sGain; G.forgeMat += fGain; checkAchievements();
+  openModal(`<h3>古修地宮探險·${d.name}</h3><p>歷經十步機關陷阱與守衛激戰，成功開啟地宮核心密室寶箱！</p>
+    <p style="margin:10px 0;color:var(--gold-light);">斬獲靈石 +${fmt(sGain)}｜煉器強化石 +${fGain} 顆</p>
+    <button class="btn btn-gold" onclick="closeModal();renderExplorePage();">滿載而歸</button>`);
+}
+function renderShopPage() {
+  const rt = calcRates();
+  let html = "";
+  DB.shop.filter(it => it.r <= G.r).forEach(it => {
+    let price = it.price;
+    if (String(it.priceRaw).includes("dyn150")) price = Math.max(100, Math.floor(rt.qiSec * 150));
+    if (String(it.priceRaw).includes("dyn300")) price = Math.max(300, Math.floor(rt.qiSec * 300));
+    const used = it.lifeLim ? (G.shopLife[it.id]||0) : (G.shopDaily[it.id]||0);
+    const soldOut = it.lim > 0 && used >= it.lim;
+    html += `<div class="row-item"><div><b>${it.name}</b> <span class="badge">${it.cat}</span> ${it.lim>0?`<span class="badge">${used}/${it.lim}</span>`:""}
+      <div style="font-size:0.8rem;color:var(--text-dim);">${it.desc}</div></div>
+      <button class="btn btn-gold" ${soldOut||G.stone<price?"disabled":""} onclick="buyShopItem('${it.id}',${price})">${soldOut?'已售罄':`購買(${fmt(price)}靈石)`}</button></div>`;
+  });
+  document.getElementById("shop-panel").innerHTML = html;
+}
+function buyShopItem(id, price) {
+  const it = DB.shop.find(x => x.id === id); if (!it || G.stone < price) return;
+  G.stone -= price; G.stats.shopSpent += price;
+  if (it.lim > 0) { if (it.lifeLim) G.shopLife[id] = (G.shopLife[id]||0)+1; else G.shopDaily[id] = (G.shopDaily[id]||0)+1; }
+  if (it.refId.startsWith("seed_")) G.mats[it.refId] = (G.mats[it.refId]||0) + 1;
+  else if (it.refId === "mat_forge_1") G.forgeMat += 1;
+  else if (it.refId === "mat_forge_2") G.forgeMat += 150;
+  else if (it.refId === "mat_partner_gift") G.mats["sh_gift"] = (G.mats["sh_gift"]||0) + 1;
+  else if (it.refId === "item_qi_pack") G.qi += calcRates().qiSec * 600;
+  else if (it.refId === "item_dng_ticket") G.dngExtra = (G.dngExtra||0) + 1;
+  else if (it.refId === "item_offline_buff") G.offBuffEnd = Math.max(Date.now(), G.offBuffEnd) + 28800000;
+  else if (it.refId === "item_offline_cap") G.offCapAdd = (G.offCapAdd||0) + 21600;
+  else if (it.refId === "item_instant_1h") { const r = calcRates(); G.qi += r.qiSec*3600; G.stone += r.stoneSec*3600; G.herb += r.herbSec*3600; }
+  else if (it.refId === "item_clear_demon") G.demonEnd = 0;
+  else if (it.refId === "item_protect_bt") G.pills["sh_b2"] = (G.pills["sh_b2"]||0) + 1;
+  else if (it.refId.startsWith("pill_")) { G.pills[it.refId] = (G.pills[it.refId]||0) + 1; G.stats.boughtPill = true; }
+  checkAchievements(); addLog(`在坊市購得【${it.name}】！`); renderShopPage();
+}
+let rankPageIdx = 0;
+function getAll1000Ranks() {
+  const days = Math.min(90, Math.max(0, (G.elapsedSec || 0) / 86400));
+  const prog = days / 90;
+  const list = [];
+  for (let i = 1; i <= 1000; i++) {
+    const top = DB.rankTop.find(x => x.rank === i);
+    if (top) {
+      const rivalBoost = G.rivalList.includes(top.id) ? 1.15 : 1.0;
+      const curPow = Math.floor(top.initPow * Math.pow(top.maxPow / Math.max(1, top.initPow), prog) * rivalBoost);
+      list.push({ id: top.id, name: top.name, sect: top.sect, pow: curPow, isPlayer: false });
+    } else {
+      const ratio = (1000 - i) / 949;
+      const initP = Math.floor(20 + ratio * 310);
+      const maxP = Math.floor(12000 + Math.pow(ratio, 3) * 3500000);
+      const curPow = Math.floor(initP * Math.pow(maxP / initP, prog));
+      const sc = DB.sects[i % DB.sects.length];
+      list.push({ id: "npc_" + i, name: `江湖修士·第${i}席`, sect: i % 4 === 0 ? "江湖散修" : sc.name, pow: curPow, isPlayer: false });
+    }
+  }
+  const mySc = G.sect ? DB.sects.find(s => s.id === G.sect)?.name : "江湖散修";
+  list.push({ id: "player", name: `道友（${G.origin.name}）`, sect: mySc, pow: calcPower(), isPlayer: true });
+  list.sort((a, b) => b.pow - a.pow);
+  list.forEach((item, idx) => item.rank = idx + 1);
+  return list;
+}
+function renderRankPage() {
+  const all = getAll1000Ranks(), me = all.find(x => x.isPlayer);
+  let tabsHtml = `<div style="background:#121820;padding:8px;border-radius:6px;margin-bottom:8px;">
+    當前排名：<b style="color:var(--gold-light);font-size:1.05rem;">第 ${me.rank} 名</b>（${me.sect}｜戰力 ${fmt(me.pow)}）
+    <button class="btn" style="margin-left:8px;" onclick="rankPageIdx=Math.min(9,Math.floor((me.rank-1)/100));renderRankPage();">定位我的名次</button></div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px;">`;
+  for (let p = 0; p < 10; p++) tabsHtml += `<button class="btn ${rankPageIdx===p?'btn-gold':''}" onclick="rankPageIdx=${p};renderRankPage();">${p*100+1}~${(p+1)*100}</button>`;
+  tabsHtml += `</div>`;
+  const slice = all.slice(rankPageIdx * 100, (rankPageIdx + 1) * 100);
+  document.getElementById("rank-panel").innerHTML = tabsHtml + `<div style="max-height:420px;overflow-y:auto;">` + slice.map(n => `
+    <div class="row-item" style="${n.isPlayer?'background:#2a2210;padding:6px;border-radius:4px;':''}">
+      <div><span class="badge">#${n.rank}</span> <b>${n.name}</b> <span style="font-size:0.8rem;color:var(--text-dim);">[${n.sect}]</span>
+      <div style="font-size:0.78rem;color:var(--text-dim);">戰力：${fmt(n.pow)}</div></div>
+      <div>${n.isPlayer ? '<span class="badge">自身</span>' : `<button class="btn" onclick="duelNpc('${n.id}')">切磋論道</button>`}</div>
+    </div>`).join("") + `</div>`;
+  renderAchievementsPanel();
+}
+function duelNpc(id) {
+  const npc = getAll1000Ranks().find(x => x.id === id); if (!npc) return;
+  const st = calcStats(), res = runMultiBattle([npc.pow], st, calcPower(st));
+  if (res.win) {
+    if (!G.defeatedNpcs.includes(id)) {
+      G.defeatedNpcs.push(id); const rw = Math.max(30, Math.floor(npc.pow * 0.25)); G.stone += rw;
+      addLog(`切磋擊敗【${npc.name}】，贏得首勝彩頭靈石 +${fmt(rw)}！`);
+    } else addLog(`再次切磋擊敗【${npc.name}】，對方抱拳佩服！`);
+    if (!G.rivalList.includes(id)) { if (G.rivalList.length >= 10) G.rivalList.shift(); G.rivalList.push(id); }
+    checkAchievements();
+  } else addLog(`與【${npc.name}】（戰力${fmt(npc.pow)}）切磋惜敗，尚需勤加修煉！`);
+  renderCurrentPage();
+}
+function checkAchievements() {
+  const unlock = (id) => {
+    if (!G.runAch[id]) { G.runAch[id] = true; const a = DB.achievements.find(x => x.id === id); if (a) addLog(`【天道成就達成】${a.name}（獲得稱號：${a.title}）！`); }
+    if (!META.ach[id]) { META.ach[id] = new Date().toLocaleDateString(); saveMeta(); }
+  };
+  if (G.r >= 1) unlock("ach_01"); if (G.r >= 2) unlock("ach_02"); if (G.r >= 3) unlock("ach_03");
+  if (G.r >= 4) unlock("ach_04"); if (G.r >= 8) unlock("ach_05"); if (G.r >= 9) unlock("ach_06");
+  if (G.stats.harvest >= 50) unlock("ach_07"); if (G.stats.harvest >= 500) unlock("ach_08");
+  if (G.stats.refine >= 20) unlock("ach_09"); if (G.stats.refine >= 200) unlock("ach_10");
+  if (G.stats.forge >= 20) unlock("ach_11"); if (Object.values(G.forge).some(v => v >= 20)) unlock("ach_12");
+  if (Object.keys(G.skills).length >= 10) unlock("ach_13");
+  if (DB.skills.filter(s => (G.skills[s.id]||0) >= s.max).length >= 3) unlock("ach_14");
+  if (G.stone >= 100000) unlock("ach_15"); if (G.stone >= 1e9) unlock("ach_16");
+  if ((G.blds.bld_01||0) >= 30 && (G.blds.bld_02||0) >= 30) unlock("ach_17");
+  if (G.stats.winMulti >= 10) unlock("ach_19"); if (G.stats.dngWin >= 20) unlock("ach_20");
+  if (G.towerFloor > 30) unlock("ach_21"); if (G.towerFloor > 100) unlock("ach_22");
+  if (G.stats.taskDone >= 50) unlock("ach_23"); if (G.sectRank >= 10) unlock("ach_24");
+  if (G.sect && G.cityOwner["city_17"] === G.sect) unlock("ach_25");
+  if (Object.keys(G.pets).length >= 8) unlock("ach_27"); if (Object.keys(G.partners).length >= 18) unlock("ach_28");
+  if (G.stats.failBt >= 10) unlock("ach_31"); if (G.stats.betray >= 3) unlock("ach_32");
+  if (G.stats.evtDone >= 30) unlock("ach_33"); if (G.maxAge >= 15000) unlock("ach_35");
+  if (G.elapsedSec >= 90 * 86400) unlock("ach_36");
+}
+function renderAchievementsPanel() {
+  const totalUnlocked = Object.keys(META.ach).length;
+  document.getElementById("ach-panel").innerHTML = `<p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">跨周目永久圖鑑：<b>${totalUnlocked}/${DB.achievements.length}</b>（轉世重修保留圖鑑，被動屬性需當輪重新點亮）</p><div style="max-height:460px;overflow-y:auto;">` +
+    DB.achievements.map(a => {
+      const activeNow = !!G.runAch[a.id], everGot = !!META.ach[a.id];
+      return `<div class="row-item"><div><b>${a.name}</b> <span class="badge">${a.title}</span> ${activeNow?'<span class="badge" style="background:#166534;">本輪已啟動</span>':(everGot?'<span class="badge">歷史已收錄</span>':'')}
+        <div style="font-size:0.78rem;color:var(--text-dim);">${a.cond}｜${a.desc}</div></div></div>`;
+    }).join("") + `</div>`;
+}
+function triggerRandomEvent() {
+  if (!DB.events.length) return;
+  const ev = DB.events[Math.floor(Math.random() * DB.events.length)];
+  G.inbox.push({ type: "event", id: ev.id, title: ev.title, text: ev.text, optA: ev.optA, optB: ev.optB, time: new Date().toTimeString().slice(0,5) });
+  document.getElementById("inbox-badge").textContent = G.inbox.length;
+}
+function openInboxModal() {
+  if (!G.inbox.length) return openModal(`<h3>江湖傳書匣</h3><p style="color:var(--text-dim);margin:12px 0;">目前並無待處理的江湖奇遇或宿敵戰書，掛機遊歷期間將自動飛鴿傳書至此。</p><button class="btn" onclick="closeModal()">關閉</button>`);
+  const item = G.inbox[0];
+  openModal(`<h3>江湖傳書匣（待處理 ${G.inbox.length} 則）</h3>
+    <div class="card" style="margin:10px 0;"><b style="color:var(--gold-light);">【${item.title}】</b> <span class="badge">${item.time}</span>
+    <p style="margin:8px 0;font-size:0.9rem;">${item.text}</p>
+    <div style="display:flex;flex-direction:column;gap:8px;margin-top:10px;">
+      <button class="btn btn-gold" onclick="resolveInbox(0,'A')">選項一：${item.optA}</button>
+      <button class="btn" onclick="resolveInbox(0,'B')">選項二：${item.optB}</button>
+    </div></div><button class="btn" onclick="closeModal()">稍後再議</button>`);
+}
+function resolveInbox(idx, choice) {
+  const item = G.inbox[idx]; if (!item) return;
+  G.inbox.splice(idx, 1); G.stats.evtDone++;
+  const rt = calcRates();
+  if (choice === "A") {
+    if (Math.random() < 0.7) { const qG = Math.floor(rt.qiSec * 900), sG = Math.floor(rt.stoneSec * 600); G.qi += qG; G.stone += sG; addLog(`處理傳書【${item.title}】大獲機緣！修為+${fmt(qG)}、靈石+${fmt(sG)}！`); }
+    else { G.qi = Math.floor(G.qi * 0.98); addLog(`處理傳書【${item.title}】遭遇小波折，靈氣微損2%。`); }
+  } else {
+    const qG = Math.floor(rt.qiSec * 600); G.qi += qG; addLog(`穩妥處置【${item.title}】，心境平和獲得修為 +${fmt(qG)}。`);
+  }
+  checkAchievements(); saveGame(); closeModal(); renderCurrentPage();
+}
+function manualSaveNow() {
+  saveGame();
+  addLog("【系統】已手動將當前修為與進度寫入本機存檔！");
+  alert("手動存檔成功！");
+}
+function openSaveModal() {
+  const code = btoa(unescape(encodeURIComponent(JSON.stringify(G))));
+  openModal(`<h3>天道存檔與轉世重修</h3>
+    <p style="font-size:0.84rem;color:var(--text-dim);margin-bottom:8px;">遊戲每10秒自動存檔於瀏覽器，您亦可複製下方存檔碼備份至記事本：</p>
+    <textarea id="save-code-box" style="width:100%;height:80px;background:#0a0d11;color:var(--gold-light);padding:6px;border:1px solid var(--border);font-size:0.78rem;">${code}</textarea>
+    <div style="margin:10px 0;display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-gold" onclick="importSaveCode()">匯入存檔碼</button>
+      <button class="btn btn-red" onclick="reincarnateReset()">轉世重修（開啟新周目・保留成就圖鑑）</button>
+      <button class="btn" onclick="closeModal()">關閉</button>
+    </div>`);
+}
+function importSaveCode() {
+  try {
+    const raw = document.getElementById("save-code-box").value.trim();
+    G = JSON.parse(decodeURIComponent(escape(atob(raw)))); saveGame(); closeModal(); location.reload();
+  } catch (e) { alert("存檔碼格式錯誤，請確認是否完整複製！"); }
+}
+function reincarnateReset() {
+  if (!confirm("確定要轉世重修嗎？本輪修為與裝備將重置，但已解鎖的 36 項成就與稱號圖鑑將永久保留！")) return;
+  META.runs = (META.runs || 0) + 1; saveMeta();
+  localStorage.removeItem("xiuxian_save_v1"); location.reload();
+}
+function renderCurrentPage(pageName) {
+  if (!G) return;
+  const h = pageName || (location.hash || "#cult").replace("#", "");
+  if (h === "cult") renderTopAndCult();
+  else if (h === "gear") renderGearPage();
+  else if (h === "home") renderHomePage();
+  else if (h === "alchemy") renderAlchemyPage();
+  else if (h === "companion") renderCompanionPage();
+  else if (h === "sect") renderSectPage();
+  else if (h === "map") renderMapPage();
+  else if (h === "explore") renderExplorePage();
+  else if (h === "shop") renderShopPage();
+  else if (h === "rank") renderRankPage();
+}
+window.addEventListener("DOMContentLoaded", loadAllCSVs);
+</script>
+</body>
+</html>
