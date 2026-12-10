@@ -52,10 +52,11 @@ export const FarmPage: React.FC<FarmPageProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
           {plots.map((p, idx) => {
             if (!p.seed) {
-              const chosenId =
-                selectedSeeds[idx] && availSeeds.some((s) => s.id === selectedSeeds[idx])
-                  ? selectedSeeds[idx]
-                  : availSeeds[0]?.id || 'seed_01';
+              const preferredIds = [selectedSeeds[idx], p.lastSeed, G.lastFarmSeed];
+              const matchedPreferred = preferredIds.find(
+                (id): id is string => Boolean(id && availSeeds.some((s) => s.id === id))
+              );
+              const chosenId = matchedPreferred || availSeeds[0]?.id || 'seed_01';
               const chosenSeed = availSeeds.find((s) => s.id === chosenId) || availSeeds[0];
               const canPlant =
                 chosenSeed && ((G.mats[chosenSeed.id] || 0) > 0 || G.stone >= chosenSeed.cost);
@@ -86,7 +87,16 @@ export const FarmPage: React.FC<FarmPageProps> = ({
                     variant="gold"
                     className="w-full"
                     disabled={!canPlant}
-                    onClick={() => chosenSeed && onPlantPlot(idx, chosenSeed.id)}
+                    onClick={() => {
+                      if (!chosenSeed) return;
+                      setSelectedSeeds((prev) => {
+                        if (!(idx in prev)) return prev;
+                        const next = { ...prev };
+                        delete next[idx];
+                        return next;
+                      });
+                      onPlantPlot(idx, chosenSeed.id);
+                    }}
                   >
                     播種 ({chosenSeed ? fmtTime(chosenSeed.sec) : ''})
                   </GameBtn>

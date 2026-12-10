@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Bell, BellOff, BookOpen, Vibrate, VolumeX, X } from 'lucide-react';
 import { fmt, fmtTime } from '../game/engine';
-import type { InboxItem } from '../game/types';
+import type { InboxItem, OfflineSiegeSummary } from '../game/types';
 import { isHapticsEnabled, setHapticsEnabled, triggerHaptic } from '../utils/haptics';
 import { PWAInstallButton } from './PWAInstallButton';
 import { GameBtn } from './ui';
@@ -11,6 +11,7 @@ export interface OfflineReward {
   qi: number;
   stone: number;
   herb: number;
+  siegeSummary?: OfflineSiegeSummary;
 }
 
 export interface ConfirmPromptState {
@@ -95,36 +96,130 @@ export const GameModals: React.FC<GameModalsProps> = ({
 
   return (
     <>
-      {/* 離線掛機結算 */}
+      {/* 離線掛機與攻城結算 */}
       {offlineReward && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-[#d4af37]/60 bg-[#141a22] p-5 shadow-2xl">
-            <h2 className="text-lg font-bold text-[#f3d473] text-center">閉關出關 · 離線結算</h2>
-            <p className="mt-2 text-xs text-[#94a3b8] text-center leading-relaxed">
-              道友閉關潛修了 <span className="text-[#f3d473] font-bold">{fmtTime(offlineReward.sec)}</span>
-              ，期間靈脈與洞府自動運轉收穫如下：
+          <div className="w-full max-w-lg max-h-[88dvh] flex flex-col rounded-2xl border border-[#d4af37]/60 bg-[#141a22] p-5 shadow-2xl">
+            <h2 className="text-lg font-bold text-[#f3d473] text-center">
+              閉關出關 · 離線結算
+            </h2>
+            <p className="mt-1.5 text-xs text-[#94a3b8] text-center leading-relaxed">
+              {offlineReward.sec >= 10 ? (
+                <>
+                  道友閉關潛修了 <span className="text-[#f3d473] font-bold">{fmtTime(offlineReward.sec)}</span>
+                  ，期間靈脈與洞府自動運轉收穫如下：
+                </>
+              ) : (
+                <>離線期間正好歷經偶數整點攻城，戰報已為道友結算如下：</>
+              )}
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
-                <div className="text-[11px] text-[#8b9bb0]">修為靈氣</div>
-                <div className="text-sm font-bold text-[#60a5fa] tabular-nums mt-0.5">
-                  +{fmt(offlineReward.qi)}
+
+            <div className="mt-3 flex-1 overflow-y-auto space-y-3 pr-0.5">
+              {offlineReward.sec >= 10 && (
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
+                    <div className="text-[11px] text-[#8b9bb0]">修為靈氣</div>
+                    <div className="text-sm font-bold text-[#60a5fa] tabular-nums mt-0.5">
+                      +{fmt(offlineReward.qi)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
+                    <div className="text-[11px] text-[#8b9bb0]">靈石礦脈</div>
+                    <div className="text-sm font-bold text-[#f3d473] tabular-nums mt-0.5">
+                      +{fmt(offlineReward.stone)}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
+                    <div className="text-[11px] text-[#8b9bb0]">基礎靈草</div>
+                    <div className="text-sm font-bold text-[#4ade80] tabular-nums mt-0.5">
+                      +{fmt(offlineReward.herb)}
+                    </div>
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
-                <div className="text-[11px] text-[#8b9bb0]">靈石礦脈</div>
-                <div className="text-sm font-bold text-[#f3d473] tabular-nums mt-0.5">
-                  +{fmt(offlineReward.stone)}
+              )}
+
+              {offlineReward.siegeSummary && offlineReward.siegeSummary.roundsCount > 0 && (
+                <div className="rounded-xl border border-[#2c3747] bg-[#0e1319] p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#1f2836] pb-2">
+                    <div className="text-xs font-bold text-[#f3d473]">
+                      離線攻城戰報（偶數整點結算）
+                    </div>
+                    <div className="text-[11px] text-[#94a3b8] tabular-nums">
+                      共 {offlineReward.siegeSummary.roundsCount} 輪 ·{' '}
+                      {offlineReward.siegeSummary.slotLabels.join('、')}
+                    </div>
+                  </div>
+
+                  {(offlineReward.siegeSummary.totalContribGain > 0 ||
+                    offlineReward.siegeSummary.totalStoneGain > 0 ||
+                    offlineReward.siegeSummary.citiesGained.length > 0 ||
+                    offlineReward.siegeSummary.citiesLost.length > 0) && (
+                    <div className="rounded-lg border border-[#253042] bg-[#141b25] px-2.5 py-2 text-[11px] space-y-1">
+                      {(offlineReward.siegeSummary.totalContribGain > 0 ||
+                        offlineReward.siegeSummary.totalStoneGain > 0) && (
+                        <div className="text-[#f3d473] tabular-nums">
+                          戰功分紅：貢獻 +{fmt(offlineReward.siegeSummary.totalContribGain)} · 靈石 +
+                          {fmt(offlineReward.siegeSummary.totalStoneGain)}
+                        </div>
+                      )}
+                      {offlineReward.siegeSummary.citiesGained.length > 0 && (
+                        <div className="text-[#4ade80]">
+                          我宗新克：{offlineReward.siegeSummary.citiesGained.join('、')}
+                        </div>
+                      )}
+                      {offlineReward.siegeSummary.citiesLost.length > 0 && (
+                        <div className="text-[#f87171]">
+                          我宗失守：{offlineReward.siegeSummary.citiesLost.join('、')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {offlineReward.siegeSummary.reports.length === 0 ? (
+                    <div className="py-2 text-center text-[11px] text-[#94a3b8]">
+                      離線期間各派按兵不動，九州邊境相安無事（各派已自然休整補兵）。
+                    </div>
+                  ) : (
+                    <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+                      {offlineReward.siegeSummary.reports.map((rep, idx) => {
+                        const cardCls =
+                          rep.tone === 'gold'
+                            ? 'border-amber-500/40 bg-amber-950/25 text-amber-100'
+                            : rep.tone === 'green'
+                              ? 'border-emerald-500/40 bg-emerald-950/25 text-emerald-100'
+                              : rep.tone === 'red'
+                                ? 'border-rose-500/40 bg-rose-950/25 text-rose-100'
+                                : 'border-[#232d3a] bg-[#121821] text-[#cbd5e1]';
+                        return (
+                          <div
+                            key={`${rep.slotMs}-${rep.attackerSectId}-${rep.targetCityId}-${idx}`}
+                            className={`rounded-lg border px-2.5 py-2 text-[11px] leading-relaxed ${cardCls}`}
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[10px] opacity-80 mb-0.5 tabular-nums">
+                              <span>{rep.timeLabel} 整點戰役</span>
+                              <span>
+                                {rep.attackerName} → {rep.targetCityName}（
+                                {rep.isBaseRaid
+                                  ? rep.won
+                                    ? '破壇減稅2時'
+                                    : '受挫'
+                                  : rep.won
+                                    ? '攻破'
+                                    : '受挫'}
+                                ）
+                              </span>
+                            </div>
+                            <div>{rep.summary}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div className="rounded-xl border border-[#232d3a] bg-[#0e1319] p-2.5">
-                <div className="text-[11px] text-[#8b9bb0]">基礎靈草</div>
-                <div className="text-sm font-bold text-[#4ade80] tabular-nums mt-0.5">
-                  +{fmt(offlineReward.herb)}
-                </div>
-              </div>
+              )}
             </div>
-            <GameBtn variant="gold" size="lg" className="w-full mt-4" onClick={onCloseOffline}>
+
+            <GameBtn variant="gold" size="lg" className="w-full mt-4 shrink-0" onClick={onCloseOffline}>
               收下修為並繼續修仙
             </GameBtn>
           </div>

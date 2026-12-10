@@ -37,8 +37,11 @@ import { TourneyPage } from './components/pages/TourneyPage';
 import { TowerPage } from './components/pages/TowerPage';
 import { CSV_FILES, loadAllCSVs } from './game/csvLoader';
 import {
+  applyCityBreachDamage,
+  applyCityDefenseDamage,
   applyOriginStarter,
   AUTO_DUAL_EFFICIENCY,
+  BASE_TAX_DEBUFF_MS,
   calcArmyPower,
   calcPower,
   calcRates,
@@ -48,17 +51,25 @@ import {
   encodeSaveCode,
   fmt,
   fmtTime,
+  formatClockHM,
   formatPlayerDisplayName,
   getAll1000Ranks,
   getBtChance,
+  getCityDefenseDetail,
   getDemonDurationMs,
   getDualCdSec,
   getEqForgeLevel,
   getForgeStoneCost,
   getFortifyCost,
+  getLastEvenHourMs,
+  getLastOddHourMs,
   getMaxAlchemyQueue,
+  getMaxExtraDef,
+  getNextEvenHourMs,
+  getNextOddHourMs,
   getReqQi,
   getTowerBossExtraStone,
+  getTowerFloorInfo,
   getTowerSweepStoneReward,
   loadMeta,
   loadSavedGame,
@@ -66,10 +77,14 @@ import {
   MIN_SIEGE_COMMAND_RANK,
   newDefaultState,
   parseMatReq,
+  planSiegeOrders,
   resolvePartnerFavoriteGift,
   saveGame,
   saveMeta,
   sendGameNotification,
+  settleOddHourFortifies,
+  settleOfflineSieges,
+  SIEGE_LEAD_NOTICE_MS,
   simulateBattleReplay,
 } from './game/engine';
 import type {
@@ -81,7 +96,6 @@ import type {
   MetaState,
   OriginConfig,
   PageTab,
-  PendingSiegeOrder,
   RankEntry,
   RootConfig,
   ShopItemConfig,
@@ -137,6 +151,7 @@ function resetDailyCounters(g: GameState, today: string): void {
   g.stats.sparDailyUsed = 0;
   g.stats.mentorDailyUsed = 0;
   g.stats.worshipDailyUsed = 0;
+  g.stats.worshippedToday = [];
 }
 
 export default function App() {
@@ -231,13 +246,17 @@ export default function App() {
         if (saved.dayStr !== today) {
           resetDailyCounters(saved, today);
         }
+        const prevLastTick = saved.lastTick || now;
         const diff = Math.max(
           0,
-          Math.min((24 + (saved.offCapAdd || 0)) * 3600, Math.floor((now - (saved.lastTick || now)) / 1000))
+          Math.min((24 + (saved.offCapAdd || 0)) * 3600, Math.floor((now - prevLastTick) / 1000))
         );
+        const stOff = calcStats(loadedDb, saved);
+        const rtOff = calcRates(loadedDb, saved, stOff);
+        let addQi = 0;
+        let addStone = 0;
+        let addHerb = 0;
         if (diff >= 10) {
-          const stOff = calcStats(loadedDb, saved);
-          const rtOff = calcRates(loadedDb, saved, stOff);
           const offMult = Math.min(1.5, stOff.offlineBonus + (now < saved.offBuffEnd ? 0.25 : 0));
           let autoDualOffMult = 1;
           if (saved.autoDual && saved.mainPartner) {
@@ -247,18 +266,51 @@ export default function App() {
               autoDualOffMult = 1 + (0.35 + stOff.dualBonus) * AUTO_DUAL_EFFICIENCY * duty;
             }
           }
-          const addQi = rtOff.qiSec * diff * offMult * autoDualOffMult;
-          const addStone = rtOff.stoneSec * diff * offMult;
-          const addHerb = rtOff.herbSec * diff * offMult;
+          addQi = rtOff.qiSec * diff * offMult * autoDualOffMult;
+          addStone = rtOff.stoneSec * diff * offMult;
+          addHerb = rtOff.herbSec * diff * offMult;
           saved.qi += addQi;
           saved.stone += addStone;
           saved.herb += addHerb;
           saved.elapsedSec = (saved.elapsedSec || 0) + diff;
           saved.age = 16 + Math.floor(saved.elapsedSec / 86400);
-          saved.lastTick = now;
-          if (diff >= 60) {
-            setOfflineReward({ sec: diff, qi: addQi, stone: addStone, herb: addHerb });
+        }
+
+        const siegeSummary = settleOfflineSieges(
+          loadedDb,
+          saved,
+          prevLastTick,
+          now,
+          rtOff.stoneSec
+        );
+        saved.lastTick = now;
+
+        if (siegeSummary.roundsCount > 0) {
+          const playerReports = siegeSummary.reports.filter(
+            (rep) => rep.isPlayerSect || rep.isPlayerDefense
+          );
+          playerReports.forEach((rep) => {
+            pushLog(
+              `[${rep.timeLabel}] ${rep.summary}`,
+              rep.tone === 'neutral' ? 'normal' : rep.tone
+            );
+          });
+          if (playerReports.length === 0) {
+            pushLog(
+              `【離線軍情】閉關期間歷經 ${siegeSummary.roundsCount} 輪偶數整點攻城（${siegeSummary.slotLabels.join('、')}），本宗邊境安穩無戰事。`,
+              'normal'
+            );
           }
+        }
+
+        if (diff >= 60 || siegeSummary.roundsCount > 0) {
+          setOfflineReward({
+            sec: diff,
+            qi: addQi,
+            stone: addStone,
+            herb: addHerb,
+            siegeSummary: siegeSummary.roundsCount > 0 ? siegeSummary : undefined,
+          });
         }
         setG(saved);
         saveGame(saved);
@@ -307,6 +359,8 @@ export default function App() {
         inbox: [...prevG.inbox],
         cityOwner: { ...prevG.cityOwner },
         cityDefAdd: { ...prevG.cityDefAdd },
+        cityBaseDefDmg: { ...(prevG.cityBaseDefDmg || {}) },
+        baseTaxDebuffEnd: { ...(prevG.baseTaxDebuffEnd || {}) },
         sectPop: { ...prevG.sectPop },
         partnerGiftCd: { ...(prevG.partnerGiftCd || {}) },
       };
@@ -417,241 +471,93 @@ export default function App() {
         }
       }
 
-      // Every 7200 seconds (2 hr cooldown): 30-min advance siege notice + probabilistic siege with two-sided army attrition
-      const lastSiegeSec =
-        typeof nextG.lastAutoSiegeSec === 'number' ? nextG.lastAutoSiegeSec : 0;
+      // 每個偶數整點（00:00、02:00...22:00）執行攻城結算；奇數整點（01:00、03:00...23:00）執行門派固防判定
+      const lastSiegeAt =
+        typeof nextG.lastAutoSiegeAt === 'number' && nextG.lastAutoSiegeAt > 0
+          ? nextG.lastAutoSiegeAt
+          : getLastEvenHourMs(now);
+      if (!nextG.lastAutoSiegeAt) {
+        nextG.lastAutoSiegeAt = lastSiegeAt;
+      }
+      const nextEvenSiegeAt = getNextEvenHourMs(lastSiegeAt);
 
-      // 1) 提前 30 分鐘（+5400秒）抽樣決定本輪是否發兵，並建立待出征軍情
-      if (!nextG.pendingSiege && nextG.elapsedSec - lastSiegeSec >= 5400) {
-        const planOrders: PendingSiegeOrder[] = [];
-        const planOrderForSect = (sectId: string, isPlayerSect: boolean) => {
-          const sectInfo = currentDb.sects.find((s) => s.id === sectId);
-          if (!sectInfo) return;
-          const ownedCnt = currentDb.cities.filter((c) => nextG.cityOwner[c.id] === sectId).length;
-          const candidates = currentDb.cities.filter(
-            (ct) =>
-              ct.type !== 'base' &&
-              nextG.cityOwner[ct.id] !== sectId &&
-              (ownedCnt === 0 || ct.adj.some((nid) => nextG.cityOwner[nid] === sectId))
-          );
-          if (candidates.length === 0) return;
-          const armyPow = calcArmyPower(currentDb, nextG, sectId);
-          const viable = candidates.filter(
-            (ct) => armyPow >= (ct.def + (nextG.cityDefAdd[ct.id] || 0)) * 0.8
-          );
-          const pool = viable.length > 0 ? viable : candidates;
-          const target = pool[Math.floor(Math.random() * pool.length)];
-          const triggerChance = Math.min(0.6, Math.max(0.18, target.siege || 0.3));
-          if (Math.random() > triggerChance) return;
-          planOrders.push({
-            attackerSectId: sectId,
-            attackerName: sectInfo.name,
-            targetCityId: target.id,
-            targetCityName: target.name,
-            isPlayerSect,
+      const lastFortifyAt =
+        typeof nextG.lastNpcFortifyAt === 'number' && nextG.lastNpcFortifyAt > 0
+          ? nextG.lastNpcFortifyAt
+          : getLastOddHourMs(now);
+      if (!nextG.lastNpcFortifyAt) {
+        nextG.lastNpcFortifyAt = lastFortifyAt;
+      }
+      const nextOddFortifyAt = getNextOddHourMs(lastFortifyAt);
+
+      // 1) 若已抵達或跨過偶數整點（含瀏覽器背景休眠補算），依時間先後交錯結算經過的奇數整點固防與偶數整點攻城
+      if (now >= nextEvenSiegeAt) {
+        const siegeSummary = settleOfflineSieges(
+          currentDb,
+          nextG,
+          Math.min(lastSiegeAt, lastFortifyAt),
+          now,
+          rt.stoneSec
+        );
+        if (siegeSummary.roundsCount > 0) {
+          siegeSummary.reports.forEach((rep) => {
+            if (rep.isPlayerSect || rep.isPlayerDefense) {
+              const prefix = siegeSummary.roundsCount > 1 ? `[${rep.timeLabel}] ` : '';
+              pushLog(`${prefix}${rep.summary}`, rep.tone === 'neutral' ? 'normal' : rep.tone);
+            }
           });
-        };
-
-        if (nextG.sect) {
-          planOrderForSect(nextG.sect, true);
+          if (siegeSummary.roundsCount > 1) {
+            showToast(`已補算 ${siegeSummary.roundsCount} 輪偶數整點攻城戰報`, 'gold');
+          }
+        }
+      } else {
+        // 1b) 若抵達或跨過奇數整點，靜默執行門派固防判定（不顯示倒數計時器）
+        if (now >= nextOddFortifyAt) {
+          settleOddHourFortifies(currentDb, nextG, lastFortifyAt, now);
         }
 
-        const playerOwnedCities = nextG.sect
-          ? currentDb.cities.filter((c) => nextG.cityOwner[c.id] === nextG.sect)
-          : [];
-        const playerOwnedCount = playerOwnedCities.length;
-        const npcSects = currentDb.sects.filter((s) => s.id !== nextG.sect);
+        // 2) 距離下個偶數整點 30 分鐘內：抽樣決定本輪是否發兵，並建立待出征軍情
+        if (!nextG.pendingSiege && nextEvenSiegeAt - now <= SIEGE_LEAD_NOTICE_MS) {
+          const planOrders = planSiegeOrders(currentDb, nextG);
+          nextG.pendingSiege = {
+            executeAtSec:
+              nextG.elapsedSec + Math.max(1, Math.ceil((nextEvenSiegeAt - now) / 1000)),
+            executeAtMs: nextEvenSiegeAt,
+            notified: planOrders.length === 0,
+            orders: planOrders,
+          };
+        }
 
-        // 我方據點超過 5 個（>=6）時，週邊門派警覺大增，大幅提高對我方據點的進攻機率（上限 82%，不會 100%）
-        if (nextG.sect && playerOwnedCount >= 6 && npcSects.length > 0) {
-          const playerNonBase = playerOwnedCities.filter((c) => c.type !== 'base');
-          const overCount = playerOwnedCount - 5;
-          const coalitionChance = Math.min(0.82, 0.58 + (overCount - 1) * 0.06);
+        // 3) 發送攻城前 30 分鐘軍情通報（支援掛機時手機系統通知，可關閉）
+        if (nextG.pendingSiege && !nextG.pendingSiege.notified) {
+          const targetMs = nextG.pendingSiege.executeAtMs || nextEvenSiegeAt;
+          const minsLeft = Math.max(1, Math.round((targetMs - now) / 60000));
+          const clockStr = formatClockHM(targetMs, now);
+          const notifyOn = metaRef.current.siegeNotify !== false;
+          nextG.pendingSiege = { ...nextG.pendingSiege, notified: true };
 
-          // 找出與我方非總壇據點接壤的敵對門派
-          const borderPairs: Array<{ sectId: string; sectName: string; cityId: string; cityName: string }> = [];
-          npcSects.forEach((sc) => {
-            const scOwned = currentDb.cities.some((c) => nextG.cityOwner[c.id] === sc.id);
-            const reachable = playerNonBase.filter(
-              (ct) => !scOwned || ct.adj.some((nid) => nextG.cityOwner[nid] === sc.id)
-            );
-            reachable.forEach((ct) => {
-              borderPairs.push({
-                sectId: sc.id,
-                sectName: sc.name,
-                cityId: ct.id,
-                cityName: ct.name,
-              });
-            });
-          });
-
-          if (borderPairs.length > 0 && Math.random() < coalitionChance) {
-            const first = borderPairs[Math.floor(Math.random() * borderPairs.length)];
-            planOrders.push({
-              attackerSectId: first.sectId,
-              attackerName: first.sectName,
-              targetCityId: first.cityId,
-              targetCityName: first.cityName,
-              isPlayerSect: false,
-            });
-
-            // 據點達 8 座以上時，有額外 35% 機率出現第二路門派響應夾擊（仍為機率觸發）
-            if (playerOwnedCount >= 8 && Math.random() < 0.35) {
-              const secondPool = borderPairs.filter(
-                (bp) => bp.sectId !== first.sectId && bp.cityId !== first.cityId
-              );
-              if (secondPool.length > 0) {
-                const second = secondPool[Math.floor(Math.random() * secondPool.length)];
-                planOrders.push({
-                  attackerSectId: second.sectId,
-                  attackerName: second.sectName,
-                  targetCityId: second.cityId,
-                  targetCityName: second.cityName,
-                  isPlayerSect: false,
-                });
+          nextG.pendingSiege.orders.forEach((ord) => {
+            const targetsPlayerCity =
+              !ord.isPlayerSect &&
+              Boolean(nextG.sect) &&
+              nextG.cityOwner[ord.targetCityId] === nextG.sect;
+            if (targetsPlayerCity) {
+              const msg = `【邊關預警】${ord.attackerName}已調集大軍，將於 ${clockStr}（約 ${minsLeft} 分鐘後）進犯我宗駐守的【${ord.targetCityName}】！`;
+              pushLog(msg, 'red');
+              if (notifyOn) {
+                showToast(`預警：${ord.attackerName} ${clockStr} 將攻打【${ord.targetCityName}】！`, 'red');
+                sendGameNotification('《修仙錄》邊關軍情預警', msg, true);
+              }
+            } else if (ord.isPlayerSect) {
+              const msg = `【出征通報】本宗大軍整裝待發，將於 ${clockStr}（約 ${minsLeft} 分鐘後）揮師攻打【${ord.targetCityName}】！`;
+              pushLog(msg, 'gold');
+              if (notifyOn) {
+                showToast(`軍情：本宗 ${clockStr} 將進攻【${ord.targetCityName}】`, 'gold');
+                sendGameNotification('《修仙錄》宗門出征通知', msg, true);
               }
             }
-          } else {
-            const pickedNpc = npcSects[Math.floor(Math.random() * npcSects.length)];
-            planOrderForSect(pickedNpc.id, false);
-          }
-        } else if (npcSects.length > 0) {
-          const pickedNpc = npcSects[Math.floor(Math.random() * npcSects.length)];
-          planOrderForSect(pickedNpc.id, false);
+          });
         }
-
-        nextG.pendingSiege = {
-          executeAtSec: lastSiegeSec + 7200,
-          notified: planOrders.length === 0,
-          orders: planOrders,
-        };
-      }
-
-      // 2) 發送攻城前 30 分鐘軍情通報（支援掛機時手機系統通知，可關閉）
-      if (nextG.pendingSiege && !nextG.pendingSiege.notified) {
-        const minsLeft = Math.max(
-          1,
-          Math.round((nextG.pendingSiege.executeAtSec - nextG.elapsedSec) / 60)
-        );
-        const notifyOn = metaRef.current.siegeNotify !== false;
-        nextG.pendingSiege = { ...nextG.pendingSiege, notified: true };
-
-        nextG.pendingSiege.orders.forEach((ord) => {
-          const targetsPlayerCity =
-            !ord.isPlayerSect &&
-            Boolean(nextG.sect) &&
-            nextG.cityOwner[ord.targetCityId] === nextG.sect;
-          if (targetsPlayerCity) {
-            const msg = `【邊關預警】${ord.attackerName}已調集大軍，約 ${minsLeft} 分鐘後將進犯我宗駐守的【${ord.targetCityName}】！`;
-            pushLog(msg, 'red');
-            if (notifyOn) {
-              showToast(`預警：${ord.attackerName} ${minsLeft}分後將攻打【${ord.targetCityName}】！`, 'red');
-              sendGameNotification('《修仙錄》邊關軍情預警', msg, true);
-            }
-          } else if (ord.isPlayerSect) {
-            const msg = `【出征通報】本宗大軍整裝待發，約 ${minsLeft} 分鐘後將揮師攻打【${ord.targetCityName}】！`;
-            pushLog(msg, 'gold');
-            if (notifyOn) {
-              showToast(`軍情：本宗 ${minsLeft}分後將進攻【${ord.targetCityName}】`, 'gold');
-              sendGameNotification('《修仙錄》宗門出征通知', msg, true);
-            }
-          }
-        });
-      }
-
-      // 3) 抵達攻城時刻：執行攻城結算與攻守雙方軍力折損
-      if (nextG.pendingSiege && nextG.elapsedSec >= nextG.pendingSiege.executeAtSec) {
-        // 每 2 小時自然休整補充少許兵員與修復破損城防
-        currentDb.sects.forEach((sc) => {
-          nextG.sectPop[sc.id] = Math.min(3000, (nextG.sectPop[sc.id] || sc.pop) + 4);
-        });
-        currentDb.cities.forEach((ct) => {
-          const curAdd = nextG.cityDefAdd[ct.id] || 0;
-          if (curAdd < 0) {
-            nextG.cityDefAdd[ct.id] = Math.min(0, curAdd + Math.max(30, Math.floor(ct.def * 0.1)));
-          }
-        });
-
-        nextG.pendingSiege.orders.forEach((ord) => {
-          const target = currentDb.cities.find((c) => c.id === ord.targetCityId);
-          const sectInfo = currentDb.sects.find((s) => s.id === ord.attackerSectId);
-          if (!target || !sectInfo || nextG.cityOwner[target.id] === ord.attackerSectId) return;
-
-          const prevOwner = nextG.cityOwner[target.id];
-          const prevSect = prevOwner ? currentDb.sects.find((s) => s.id === prevOwner) : null;
-          const armyPow = calcArmyPower(currentDb, nextG, ord.attackerSectId);
-          const def = Math.max(
-            Math.floor(target.def * 0.45),
-            target.def + (nextG.cityDefAdd[target.id] || 0)
-          );
-          const win = armyPow * (0.9 + Math.random() * 0.22) >= def;
-
-          // 攻方兵員消耗
-          const attCurPop = nextG.sectPop[ord.attackerSectId] || sectInfo.pop;
-          const attLoss = Math.max(
-            6,
-            Math.min(35, Math.round(attCurPop * (win ? 0.06 : 0.12)))
-          );
-          nextG.sectPop[ord.attackerSectId] = Math.max(60, attCurPop - attLoss);
-
-          // 守方宗門兵員與城防消耗
-          let defPopLoss = 0;
-          if (prevOwner) {
-            const defCurPop = nextG.sectPop[prevOwner] || prevSect?.pop || 250;
-            defPopLoss = Math.max(
-              6,
-              Math.min(35, Math.round(defCurPop * (win ? 0.12 : 0.07)))
-            );
-            nextG.sectPop[prevOwner] = Math.max(60, defCurPop - defPopLoss);
-          }
-
-          if (win) {
-            nextG.cityOwner[target.id] = ord.attackerSectId;
-            nextG.cityDefAdd[target.id] = -Math.floor(target.def * 0.2);
-
-            if (ord.isPlayerSect) {
-              const contribShare = 35;
-              const stoneShare = Math.max(
-                35,
-                Math.min(Math.floor(rt.stoneSec * 5400), Math.floor(def * 0.12))
-              );
-              nextG.contrib += contribShare;
-              nextG.stone += stoneShare;
-              pushLog(
-                `【宗門捷報】${sectInfo.name}長老率軍出擊，成功攻佔【${target.name}】（攻方損兵 ${attLoss} 人）！${
-                  nextG.sectRank < MIN_SIEGE_COMMAND_RANK
-                    ? `你隨軍征戰立功，獲貢獻 +${contribShare}、靈石 +${fmt(stoneShare)}。`
-                    : `獲戰功分紅貢獻 +${contribShare}、靈石 +${fmt(stoneShare)}。`
-                }`,
-                'gold'
-              );
-            } else if (prevOwner && prevOwner === nextG.sect) {
-              pushLog(
-                `【邊關告急】${sectInfo.name}攻陷了我宗駐守的【${target.name}】！激戰折損我方守軍 ${defPopLoss} 人。`,
-                'red'
-              );
-            }
-          } else {
-            const dmgDef = Math.max(40, Math.floor(def * 0.2));
-            const nextAdd = (nextG.cityDefAdd[target.id] || 0) - dmgDef;
-            nextG.cityDefAdd[target.id] = Math.max(-Math.floor(target.def * 0.55), nextAdd);
-
-            if (ord.isPlayerSect) {
-              pushLog(
-                `【宗門戰報】${sectInfo.name}進攻【${target.name}】受挫退回，折損弟子 ${attLoss} 人（敵城防亦受創 -${fmt(dmgDef)}）。`,
-                'red'
-              );
-            } else if (prevOwner && prevOwner === nextG.sect) {
-              pushLog(
-                `【守城捷報】成功擊退${sectInfo.name}對【${target.name}】的進犯！守軍損耗 ${defPopLoss} 人、城防下降 ${fmt(dmgDef)}。`,
-                'green'
-              );
-            }
-          }
-        });
-
-        nextG.pendingSiege = null;
-        nextG.lastAutoSiegeSec = nextG.elapsedSec;
       }
 
       // Every 7200 seconds (2 hr): Rival Revenge Letters
@@ -902,7 +808,8 @@ export default function App() {
         return false;
       }
       while (d.farmPlots.length <= plotIdx) d.farmPlots.push({ seed: null, end: 0 });
-      d.farmPlots[plotIdx] = { seed: seedId, end: Date.now() + sd.sec * 1000 };
+      d.farmPlots[plotIdx] = { seed: seedId, end: Date.now() + sd.sec * 1000, lastSeed: seedId };
+      d.lastFarmSeed = seedId;
     });
   };
 
@@ -918,7 +825,10 @@ export default function App() {
         d.mats[sd.mat] = (d.mats[sd.mat] || 0) + 1;
       }
       d.stats.harvest += 1;
-      d.farmPlots[plotIdx] = { seed: null, end: 0 };
+      d.farmPlots[plotIdx] = { seed: null, end: 0, lastSeed: p.seed };
+      if (!d.lastFarmSeed) {
+        d.lastFarmSeed = p.seed;
+      }
       pushLog(`採收靈田：獲得 ${qty} 靈草${sd && sd.mat !== '無' ? ` + 1 ${sd.mat}` : ''}！`, 'green');
       triggerHaptic('success');
     });
@@ -1488,10 +1398,11 @@ export default function App() {
       }
       const sectName = currentDb.sects.find((s) => s.id === d.sect)?.name || '本宗';
       const myArmy = calcArmyPower(currentDb, d, d.sect);
-      const def = city.def + (d.cityDefAdd[cityId] || 0);
+      const def = getCityDefenseDetail(d, city).totalDef;
       const st = calcStats(currentDb, d);
+      const isBase = city.type === 'base';
       const res = simulateBattleReplay({
-        title: `九州攻城戰 · ${city.name}`,
+        title: isBase ? `奇襲總壇戰 · ${city.name}` : `九州攻城戰 · ${city.name}`,
         subtitle: `${sectName}遠征軍 vs ${city.name}守軍`,
         arenaTheme: 'city',
         playerName: `${sectName}征伐軍`,
@@ -1501,9 +1412,9 @@ export default function App() {
         enemies: [
           {
             name: `${city.name}守軍`,
-            title: city.type === 'royal' ? '朝廷重鎮' : '城池守備',
+            title: isBase ? '門派總壇' : city.type === 'royal' ? '朝廷重鎮' : '城池守備',
             power: def,
-            isBoss: city.type === 'royal',
+            isBoss: city.type === 'royal' || isBase,
             spriteKind: 'garrison',
             skillPool: ['護城箭雨', '玄鐵城防', '守軍反撲'],
           },
@@ -1513,51 +1424,80 @@ export default function App() {
       const rewards: BattleRewardItem[] = [];
       const prevOwner = d.cityOwner[cityId];
       const attSectInfo = currentDb.sects.find((s) => s.id === d.sect);
-      const attPop = d.sectPop[d.sect] || attSectInfo?.pop || 250;
-      const attLoss = Math.max(8, Math.min(45, Math.round(attPop * (res.win ? 0.08 : 0.15))));
-      d.sectPop[d.sect] = Math.max(60, attPop - attLoss);
+      const attPop = d.sectPop[d.sect] || attSectInfo?.pop || 260;
+      const attLoss = Math.max(6, Math.min(28, Math.round(attPop * (res.win ? 0.05 : 0.09))));
+      d.sectPop[d.sect] = Math.max(80, attPop - attLoss);
 
       let defPopLoss = 0;
       if (prevOwner) {
         const defSectInfo = currentDb.sects.find((s) => s.id === prevOwner);
-        const defPop = d.sectPop[prevOwner] || defSectInfo?.pop || 250;
-        defPopLoss = Math.max(8, Math.min(45, Math.round(defPop * (res.win ? 0.14 : 0.08))));
-        d.sectPop[prevOwner] = Math.max(60, defPop - defPopLoss);
+        const defPop = d.sectPop[prevOwner] || defSectInfo?.pop || 260;
+        defPopLoss = Math.max(6, Math.min(28, Math.round(defPop * (res.win ? 0.09 : 0.05))));
+        d.sectPop[prevOwner] = Math.max(80, defPop - defPopLoss);
       }
 
       if (res.win) {
-        d.cityOwner[cityId] = d.sect;
-        d.cityDefAdd[cityId] = -Math.floor(city.def * 0.2);
+        applyCityBreachDamage(d, city);
         const rtCity = calcRates(currentDb, d, st);
         const captureStone = Math.max(
           60,
           Math.min(Math.floor(rtCity.stoneSec * 7200), Math.floor(def * 0.25))
         );
         d.stone += captureStone;
-        rewards.push({ label: '攻佔領地', value: city.name, tone: 'gold' });
-        rewards.push({ label: '戰利品靈石', value: `+${fmt(captureStone)}`, tone: 'gold' });
-        rewards.push({ label: '我方軍力損耗', value: `-${attLoss} 人`, tone: 'red' });
-        rewards.push({
-          label: '守軍戰損',
-          value: prevOwner ? `-${defPopLoss} 人（城防折損 20%）` : '城防折損 20%',
-          tone: 'neutral',
-        });
-        pushLog(
-          `大捷！成功攻佔【${city.name}】，奪得 ${fmt(captureStone)} 靈石（雙方激戰我方損兵 ${attLoss} 人）！`,
-          'gold'
-        );
+
+        if (isBase) {
+          // 總壇攻破不轉移控制權，改為使敵宗稅收減半 2 小時
+          if (prevOwner) {
+            if (!d.baseTaxDebuffEnd) d.baseTaxDebuffEnd = {};
+            d.baseTaxDebuffEnd[prevOwner] = Math.max(
+              d.baseTaxDebuffEnd[prevOwner] || 0,
+              Date.now() + BASE_TAX_DEBUFF_MS
+            );
+          }
+          rewards.push({ label: '奇襲成果', value: `${city.name}破防（敵宗減稅 2 小時）`, tone: 'gold' });
+          rewards.push({ label: '劫掠靈石', value: `+${fmt(captureStone)}`, tone: 'gold' });
+          rewards.push({ label: '我方軍力損耗', value: `-${attLoss} 人`, tone: 'red' });
+          rewards.push({
+            label: '敵宗守軍戰損',
+            value: `-${defPopLoss} 人（固防清空・基礎城防 -20%）`,
+            tone: 'neutral',
+          });
+          pushLog(
+            `奇襲大捷！成功攻破敵宗總壇【${city.name}】，劫獲 ${fmt(captureStone)} 靈石，敵宗雖不失祖庭控制權但未來 2 小時稅收減半（我方損兵 ${attLoss} 人）！`,
+            'gold'
+          );
+        } else {
+          d.cityOwner[cityId] = d.sect;
+          rewards.push({ label: '攻佔領地', value: city.name, tone: 'gold' });
+          rewards.push({ label: '戰利品靈石', value: `+${fmt(captureStone)}`, tone: 'gold' });
+          rewards.push({ label: '我方軍力損耗', value: `-${attLoss} 人`, tone: 'red' });
+          rewards.push({
+            label: '守軍戰損',
+            value: prevOwner ? `-${defPopLoss} 人（固防清空・基礎城防 -20%）` : '基礎城防折損 20%',
+            tone: 'neutral',
+          });
+          pushLog(
+            `大捷！成功攻佔【${city.name}】，奪得 ${fmt(captureStone)} 靈石（雙方激戰我方損兵 ${attLoss} 人）！`,
+            'gold'
+          );
+        }
       } else {
         const dmgDef = Math.max(40, Math.floor(def * 0.2));
-        const nextAdd = (d.cityDefAdd[cityId] || 0) - dmgDef;
-        d.cityDefAdd[cityId] = Math.max(-Math.floor(city.def * 0.55), nextAdd);
+        const { extraLost, baseLost } = applyCityDefenseDamage(d, city, dmgDef);
+        const defText =
+          extraLost > 0 && baseLost > 0
+            ? `固防 -${fmt(extraLost)}、基礎城防 -${fmt(baseLost)}`
+            : extraLost > 0
+              ? `固防 -${fmt(extraLost)}`
+              : `基礎城防 -${fmt(baseLost || dmgDef)}`;
         rewards.push({ label: '我方軍力損耗', value: `-${attLoss} 人`, tone: 'red' });
         rewards.push({
           label: '敵方守軍消耗',
-          value: prevOwner ? `-${defPopLoss} 人 · 城防 -${fmt(dmgDef)}` : `城防 -${fmt(dmgDef)}`,
+          value: prevOwner ? `-${defPopLoss} 人 · ${defText}` : defText,
           tone: 'green',
         });
         pushLog(
-          `攻打【${city.name}】受挫，我宗損失 ${attLoss} 名兵員，守軍城防亦折損 ${fmt(dmgDef)}。`,
+          `攻打【${city.name}】受挫，我宗損失 ${attLoss} 名兵員，守軍防務亦遭創（${defText}）。`,
           'red'
         );
       }
@@ -1565,10 +1505,16 @@ export default function App() {
       setActiveBattle({
         ...res,
         id: `battle_${battleSeqRef.current++}`,
-        outcomeTitle: res.win ? `大捷！攻克【${city.name}】` : `攻打【${city.name}】受挫`,
+        outcomeTitle: res.win
+          ? isBase
+            ? `奇襲大捷！攻破【${city.name}】`
+            : `大捷！攻克【${city.name}】`
+          : `攻打【${city.name}】受挫`,
         outcomeSummary: res.win
-          ? `${sectName}大旗已插上城頭，雙方皆付出血戰代價（我方折損 ${attLoss} 人），全宗享此城靈脈光環！`
-          : `城防堅固難以強攻（我方折損 ${attLoss} 人、守軍城防亦遭消耗），待重整軍勢再行攻克。`,
+          ? isBase
+            ? `${sectName}大軍成功破開總壇護山大陣！敵宗雖保有祖庭根基，但府庫重創、未來 2 小時稅收減半（我方折損 ${attLoss} 人）。`
+            : `${sectName}大旗已插上城頭，雙方皆付出血戰代價（我方折損 ${attLoss} 人），全宗享此城靈脈光環！`
+          : `城防堅固難以強攻（我方折損 ${attLoss} 人、守軍額外固防與基礎城防亦遭消耗），待重整軍勢再行攻克。`,
         rewards,
       });
     });
@@ -1578,15 +1524,27 @@ export default function App() {
     mutateGame((d, currentDb) => {
       const city = currentDb.cities.find((c) => c.id === cityId);
       if (!city) return false;
-      const cost = getFortifyCost(city.def, d.cityDefAdd[cityId] || 0);
+      const defDetail = getCityDefenseDetail(d, city);
+      const maxExtra = getMaxExtraDef(defDetail.baseMax);
+      const curExtra = defDetail.extraDef;
+      if (curExtra >= maxExtra) {
+        showToast(`【${city.name}】額外固防已達上限（+${fmt(maxExtra)}）`, 'red');
+        return false;
+      }
+      const rt = calcRates(currentDb, d);
+      const cost = getFortifyCost(defDetail.baseMax, curExtra, rt.stoneSec);
       if (d.stone < cost) {
         showToast(`靈石不足，加固需 ${fmt(cost)} 靈石`, 'red');
         return false;
       }
       d.stone -= cost;
-      d.cityDefAdd[cityId] = (d.cityDefAdd[cityId] || 0) + 100;
+      const gain = Math.min(100, maxExtra - curExtra);
+      d.cityDefAdd[cityId] = curExtra + gain;
       d.contrib += 20;
-      pushLog(`鞏固【${city.name}】城防，消耗 ${fmt(cost)} 靈石，守軍戰力 +100、貢獻 +20！`, 'green');
+      pushLog(
+        `鞏固【${city.name}】額外城防，消耗 ${fmt(cost)} 靈石，額外固防 +${gain}（${fmt(curExtra + gain)}/${fmt(maxExtra)}，受損不自動恢復）、貢獻 +20！`,
+        'green'
+      );
       triggerHaptic('success');
     });
   };
@@ -1740,24 +1698,9 @@ export default function App() {
     mutateGame((d, currentDb) => {
       if (d.towerFloor > 100) return false;
       const curFloor = d.towerFloor;
-      const tierIdx = Math.min(currentDb.towers.length - 1, Math.floor((curFloor - 1) / 10));
-      const tw = currentDb.towers[tierIdx] || currentDb.towers[0];
-      const floorInTier = ((curFloor - 1) % 10) + 1;
-      const baseEnemy = Math.floor(tw.minP + ((tw.maxP - tw.minP) * (floorInTier - 1)) / 9);
-      const foes =
-        floorInTier === 10
-          ? [
-              { name: `鎮塔魔尊·${curFloor}層`, title: '守層妖王', power: Math.floor(baseEnemy * 0.62), isBoss: true, spriteKind: 'boss' as const, skillPool: ['魔尊滅世斬', '煞氣震盪', '血煞掌'] },
-              { name: '左翼妖靈', title: '護衛', power: Math.floor(baseEnemy * 0.2), spriteKind: 'beast' as const },
-              { name: '右翼妖靈', title: '護衛', power: Math.floor(baseEnemy * 0.2), spriteKind: 'beast' as const },
-            ]
-          : floorInTier === 5
-            ? [
-                { name: '鎮塔玄衛·甲', title: '精英守衛', power: Math.floor(baseEnemy * 0.34), spriteKind: 'guard' as const },
-                { name: '鎮塔玄衛·乙', title: '精英守衛', power: Math.floor(baseEnemy * 0.34), spriteKind: 'guard' as const },
-                { name: '鎮塔玄衛·丙', title: '精英守衛', power: Math.floor(baseEnemy * 0.34), spriteKind: 'guard' as const },
-              ]
-            : [{ name: `鎮妖靈將·${curFloor}層`, title: tw.name, power: baseEnemy, spriteKind: 'beast' as const }];
+      const floorInfo = getTowerFloorInfo(currentDb, curFloor);
+      if (!floorInfo) return false;
+      const { tier: tw, floorInTier, foes } = floorInfo;
 
       const st = calcStats(currentDb, d);
       const myPow = calcPower(currentDb, d, st);
@@ -2179,11 +2122,17 @@ export default function App() {
   const handleWorshipNpc = (npc: RankEntry) => {
     mutateGame((d, currentDb) => {
       const used = d.stats.worshipDailyUsed || 0;
+      const worshippedToday = d.stats.worshippedToday || [];
+      if (worshippedToday.includes(npc.id)) {
+        showToast(`今日已膜拜過【${npc.name}】，同位修士僅限膜拜一次！`, 'red');
+        return false;
+      }
       if (used >= 3) {
         showToast('今日膜拜次數已達上限 3 次！', 'red');
         return false;
       }
       d.stats.worshipDailyUsed = used + 1;
+      d.stats.worshippedToday = [...worshippedToday, npc.id];
       const st = calcStats(currentDb, d);
       const rt = calcRates(currentDb, d, st);
       const rankQiSec = npc.rank <= 10 ? 540 : npc.rank <= 100 ? 420 : 300;
@@ -2661,12 +2610,14 @@ export default function App() {
             db={db}
             G={G}
             power={computed.pow}
+            nowMs={nowMs}
             onOpenInbox={() => setInboxOpen(true)}
             onManualSave={() => {
               saveGame(G);
               showToast('進度已妥善保存至本機！', 'gold');
             }}
             onOpenSaveModal={() => setSaveModalOpen(true)}
+            onOpenMap={() => handleSelectTab('map')}
           />
 
           <div className="flex flex-1 min-h-0 overflow-hidden">
@@ -2862,6 +2813,7 @@ export default function App() {
                   <MapPage
                     db={db}
                     G={G}
+                    nowMs={nowMs}
                     siegeNotify={meta.siegeNotify !== false}
                     onToggleSiegeNotify={handleToggleSiegeNotify}
                     onAttackCity={handleAttackCity}
@@ -2882,6 +2834,7 @@ export default function App() {
                   <TowerPage
                     db={db}
                     G={G}
+                    power={computed.pow}
                     onFightTower={handleFightTower}
                     onSweepTower={handleSweepTower}
                   />

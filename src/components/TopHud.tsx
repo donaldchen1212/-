@@ -1,6 +1,13 @@
 import React from 'react';
-import { Mail, Save, Settings } from 'lucide-react';
-import { fmt, resolveEquippedTitle } from '../game/engine';
+import { Mail, Save, Settings, Swords } from 'lucide-react';
+import {
+  fmt,
+  fmtTime,
+  formatClockHM,
+  getNextEvenHourMs,
+  resolveEquippedTitle,
+  SIEGE_LEAD_NOTICE_MS,
+} from '../game/engine';
 import type { GameDB, GameState } from '../game/types';
 import { triggerHaptic } from '../utils/haptics';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,23 +16,35 @@ interface TopHudProps {
   db: GameDB;
   G: GameState;
   power: number;
+  nowMs: number;
   onOpenInbox: () => void;
   onManualSave: () => void;
   onOpenSaveModal: () => void;
+  onOpenMap: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
   db,
   G,
   power,
+  nowMs,
   onOpenInbox,
   onManualSave,
   onOpenSaveModal,
+  onOpenMap,
 }) => {
   const rm = db.realms[G.r] || db.realms[0];
   const day = Math.floor((G.elapsedSec || 0) / 86400) + 1;
   const baseName = G.playerName?.trim() || '道友';
   const equippedTitle = resolveEquippedTitle(db, G);
+
+  const nextEvenMs = getNextEvenHourMs(nowMs);
+  const pendingTargetMs = G.pendingSiege?.executeAtMs || nextEvenMs;
+  const msToSiege = Math.max(0, pendingTargetMs - nowMs);
+  const showSiegeBanner = Boolean(G.pendingSiege) && msToSiege > 0 && msToSiege <= SIEGE_LEAD_NOTICE_MS;
+  const siegeOrders = G.pendingSiege?.orders || [];
+  const siegeTimeLabel = formatClockHM(pendingTargetMs, nowMs);
+  const siegeCdSec = Math.max(0, Math.ceil(msToSiege / 1000));
 
   return (
     <header className="shrink-0 z-30 border-b border-[#d4af37]/35 bg-gradient-to-b from-[#1a222d] to-[#11161d] pt-safe">
@@ -132,6 +151,51 @@ export const TopHud: React.FC<TopHudProps> = ({
             </span>
           </div>
         </div>
+
+        {/* 距下輪偶數整點攻城 <= 30 分鐘時，於最上方顯示全部攻城目標（含 NPC） */}
+        {showSiegeBanner && (
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic('tap');
+              onOpenMap();
+            }}
+            className="mt-1.5 w-full rounded-lg border border-amber-500/40 bg-amber-950/30 px-2.5 py-1.5 text-left text-[11px] leading-snug hover:border-amber-400/70 transition-colors"
+          >
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+              <span className="inline-flex items-center gap-1 font-bold text-[#f3d473] shrink-0">
+                <Swords className="w-3.5 h-3.5" />
+                {siegeTimeLabel} 攻城預告（剩 {fmtTime(siegeCdSec)}）：
+              </span>
+              {siegeOrders.length === 0 ? (
+                <span className="text-[#cbd5e1]">本輪各派按兵不動，暫無出兵目標</span>
+              ) : (
+                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                  {siegeOrders.map((ord, idx) => {
+                    const isDef =
+                      !ord.isPlayerSect &&
+                      Boolean(G.sect) &&
+                      G.cityOwner[ord.targetCityId] === G.sect;
+                    const cls = isDef
+                      ? 'text-rose-300 font-bold'
+                      : ord.isPlayerSect
+                        ? 'text-[#f3d473] font-semibold'
+                        : 'text-sky-200';
+                    const tag = isDef ? '[守城]' : ord.isPlayerSect ? '[本宗]' : '[NPC]';
+                    return (
+                      <span
+                        key={`${ord.attackerSectId}-${ord.targetCityId}-${idx}`}
+                        className={cls}
+                      >
+                        {tag} {ord.attackerName}→{ord.targetCityName}
+                      </span>
+                    );
+                  })}
+                </span>
+              )}
+            </div>
+          </button>
+        )}
       </div>
     </header>
   );

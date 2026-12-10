@@ -45,11 +45,15 @@ export const RankPage: React.FC<RankPageProps> = ({
   const gambleUsed = G.stats.duelDailyUsed || 0;
   const sparUsed = Math.min(5, G.stats.sparDailyUsed || 0);
   const worshipUsed = Math.min(3, G.stats.worshipDailyUsed || 0);
+  const worshippedTodaySet = useMemo(
+    () => new Set(G.stats.worshippedToday || []),
+    [G.stats.worshippedToday]
+  );
 
   return (
     <PanelCard
       title={`九州仙人榜 · 您的名次：第 ${me.rank} 名`}
-      subtitle={`全榜千名修士隨時間動態修煉成長 · 可切磋第 ${Math.max(1, me.rank - 5)} 名以後 · 有獎切磋 ${sparUsed}/5 · 賭鬥 ${gambleUsed}/3 · 膜拜 ${worshipUsed}/3 · 宿敵 ${G.rivalList.length}/10`}
+      subtitle={`全榜千名修士隨時間動態修煉成長 · 可切磋第 ${Math.max(1, me.rank - 5)} 名以後 · 有獎切磋 ${sparUsed}/5 · 賭鬥 ${gambleUsed}/3 · 膜拜 ${worshipUsed}/3（同人限一次） · 宿敵 ${G.rivalList.length}/10`}
       rightSlot={
         <div className="flex items-center gap-1.5">
           {me.rank <= 100 && (
@@ -156,15 +160,21 @@ export const RankPage: React.FC<RankPageProps> = ({
                   </GameBtn>
                   <GameBtn
                     size="sm"
-                    disabled={worshipUsed >= 3}
+                    disabled={worshipUsed >= 3 || worshippedTodaySet.has(entry.id)}
                     title={
-                      worshipUsed >= 3
-                        ? '今日膜拜次數已用完（3/3）'
-                        : `虔誠膜拜強者獲取靈氣與靈石賞賜（今日剩餘 ${3 - worshipUsed} 次，名次越高獎勵越豐厚）`
+                      worshippedTodaySet.has(entry.id)
+                        ? '今日已膜拜過此位修士（同位修士僅限膜拜一次）'
+                        : worshipUsed >= 3
+                          ? '今日膜拜次數已用完（3/3）'
+                          : `虔誠膜拜強者獲取靈氣與靈石賞賜（今日剩餘 ${3 - worshipUsed} 次，同位修士每日限一次）`
                     }
                     onClick={() => onWorshipNpc(entry)}
                   >
-                    {worshipUsed >= 3 ? '已膜拜' : '膜拜'}
+                    {worshippedTodaySet.has(entry.id)
+                      ? '已膜拜'
+                      : worshipUsed >= 3
+                        ? '今日已滿'
+                        : '膜拜'}
                   </GameBtn>
                 </div>
               )}

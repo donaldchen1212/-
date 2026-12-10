@@ -428,7 +428,7 @@ export function buildGameDataFromCSV(RAW: Record<string, CsvRow[]>): GameDB {
         guard: guardStr.includes('無考核') ? 0 : num(guardStr),
         sal: num(salStr),
         dailyMax: dailyM ? parseInt(dailyM[1], 10) : 3 + idx,
-        armyMult: 1 + idx * 0.45,
+        armyMult: Number((1.05 + idx * 0.06).toFixed(2)),
         auraMult: auraM ? parseFloat(auraM[1]) : 1 + idx * 0.1,
         desc: salStr,
       };

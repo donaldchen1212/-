@@ -357,6 +357,7 @@ export interface GameDB {
 export interface FarmPlot {
   seed: string | null;
   end: number;
+  lastSeed?: string | null;
 }
 
 export interface AlchemyQueueItem {
@@ -396,6 +397,7 @@ export interface GameStats {
   sparDailyUsed?: number;
   mentorDailyUsed?: number;
   worshipDailyUsed?: number;
+  worshippedToday?: string[];
   lastTop100Day?: string;
 }
 
@@ -430,6 +432,7 @@ export interface GameState {
   passiveSkills: string[];
   blds: Record<string, number>;
   farmPlots: FarmPlot[];
+  lastFarmSeed?: string | null;
   mats: Record<string, number>;
   pills: Record<string, number>;
   pillUsedR: Record<string, number>;
@@ -453,7 +456,11 @@ export interface GameState {
   sectPop: Record<string, number>;
   cityOwner: Record<string, string | null>;
   cityDefAdd: Record<string, number>;
+  cityBaseDefDmg?: Record<string, number>;
+  baseTaxDebuffEnd?: Record<string, number>;
   lastAutoSiegeSec?: number;
+  lastAutoSiegeAt?: number;
+  lastNpcFortifyAt?: number;
   pendingSiege?: PendingSiegePlan | null;
   advCd: Record<string, number>;
   towerFloor: number;
@@ -498,8 +505,41 @@ export interface PendingSiegeOrder {
 
 export interface PendingSiegePlan {
   executeAtSec: number;
+  executeAtMs?: number;
   notified: boolean;
   orders: PendingSiegeOrder[];
+}
+
+export interface SiegeBattleReportItem {
+  slotMs: number;
+  timeLabel: string;
+  attackerSectId: string;
+  attackerName: string;
+  targetCityId: string;
+  targetCityName: string;
+  prevOwnerId: string | null;
+  prevOwnerName: string;
+  isPlayerSect: boolean;
+  isPlayerDefense: boolean;
+  isBaseRaid?: boolean;
+  won: boolean;
+  attLoss: number;
+  defPopLoss: number;
+  dmgDef: number;
+  contribGain: number;
+  stoneGain: number;
+  summary: string;
+  tone: 'gold' | 'green' | 'red' | 'neutral';
+}
+
+export interface OfflineSiegeSummary {
+  roundsCount: number;
+  slotLabels: string[];
+  reports: SiegeBattleReportItem[];
+  totalContribGain: number;
+  totalStoneGain: number;
+  citiesGained: string[];
+  citiesLost: string[];
 }
 
 export interface MetaState {
