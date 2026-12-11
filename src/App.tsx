@@ -73,7 +73,9 @@ import {
   getTowerSweepStoneReward,
   loadMeta,
   loadSavedGame,
+  MANUAL_SIEGE_CD_SEC,
   MAX_PARTNER_AFFINITY,
+  MIN_MANUAL_SIEGE_POP,
   MIN_SIEGE_COMMAND_RANK,
   newDefaultState,
   parseMatReq,
@@ -542,10 +544,11 @@ export default function App() {
               Boolean(nextG.sect) &&
               nextG.cityOwner[ord.targetCityId] === nextG.sect;
             if (targetsPlayerCity) {
-              const msg = `【邊關預警】${ord.attackerName}已調集大軍，將於 ${clockStr}（約 ${minsLeft} 分鐘後）進犯我宗駐守的【${ord.targetCityName}】！`;
+              const prefix = ord.isCoalition ? '【聯軍預警】' : '【邊關預警】';
+              const msg = `${prefix}${ord.attackerName}${ord.isCoalition ? '聯軍' : ''}已調集大軍，將於 ${clockStr}（約 ${minsLeft} 分鐘後）進犯我宗駐守的【${ord.targetCityName}】！`;
               pushLog(msg, 'red');
               if (notifyOn) {
-                showToast(`預警：${ord.attackerName} ${clockStr} 將攻打【${ord.targetCityName}】！`, 'red');
+                showToast(`${ord.isCoalition ? '聯軍' : '預警'}：${ord.attackerName} ${clockStr} 將攻打【${ord.targetCityName}】！`, 'red');
                 sendGameNotification('《修仙錄》邊關軍情預警', msg, true);
               }
             } else if (ord.isPlayerSect) {
@@ -1396,7 +1399,25 @@ export default function App() {
         showToast(`需晉升至【${reqRank}】以上方可親自帶隊攻城！`, 'red');
         return false;
       }
-      const sectName = currentDb.sects.find((s) => s.id === d.sect)?.name || '本宗';
+      const now = Date.now();
+      const cdLeftSec =
+        d.manualSiegeCdEnd && d.manualSiegeCdEnd > now
+          ? Math.ceil((d.manualSiegeCdEnd - now) / 1000)
+          : 0;
+      if (cdLeftSec > 0) {
+        showToast(`大軍剛結束征戰，休整冷卻中（剩餘 ${fmtTime(cdLeftSec)}）`, 'red');
+        return false;
+      }
+      const attSectInfo = currentDb.sects.find((s) => s.id === d.sect);
+      const attPop = d.sectPop[d.sect] || attSectInfo?.pop || 260;
+      if (attPop < MIN_MANUAL_SIEGE_POP) {
+        showToast(
+          `本宗兵員不足（需至少 ${MIN_MANUAL_SIEGE_POP} 人方可親征，目前 ${attPop} 人）`,
+          'red'
+        );
+        return false;
+      }
+      const sectName = attSectInfo?.name || '本宗';
       const myArmy = calcArmyPower(currentDb, d, d.sect);
       const def = getCityDefenseDetail(d, city).totalDef;
       const st = calcStats(currentDb, d);
@@ -1423,9 +1444,8 @@ export default function App() {
 
       const rewards: BattleRewardItem[] = [];
       const prevOwner = d.cityOwner[cityId];
-      const attSectInfo = currentDb.sects.find((s) => s.id === d.sect);
-      const attPop = d.sectPop[d.sect] || attSectInfo?.pop || 260;
-      const attLoss = Math.max(6, Math.min(28, Math.round(attPop * (res.win ? 0.05 : 0.09))));
+      d.manualSiegeCdEnd = now + MANUAL_SIEGE_CD_SEC * 1000;
+      const attLoss = Math.max(15, Math.min(60, Math.round(attPop * (res.win ? 0.12 : 0.18))));
       d.sectPop[d.sect] = Math.max(80, attPop - attLoss);
 
       let defPopLoss = 0;
