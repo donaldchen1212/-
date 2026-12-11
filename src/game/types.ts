@@ -462,6 +462,7 @@ export interface GameState {
   lastAutoSiegeSec?: number;
   lastAutoSiegeAt?: number;
   lastNpcFortifyAt?: number;
+  manualSiegeCdEnd?: number;
   pendingSiege?: PendingSiegePlan | null;
   advCd: Record<string, number>;
   towerFloor: number;
@@ -502,6 +503,7 @@ export interface PendingSiegeOrder {
   targetCityId: string;
   targetCityName: string;
   isPlayerSect: boolean;
+  isCoalition?: boolean;
 }
 
 export interface PendingSiegePlan {

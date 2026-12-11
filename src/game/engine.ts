@@ -238,6 +238,7 @@ export function loadSavedGame(db: GameDB): GameState | null {
     if (!Number.isFinite(merged.herb)) merged.herb = 0;
     if (!Number.isFinite(merged.qi)) merged.qi = 0;
     if (!Number.isFinite(merged.contrib)) merged.contrib = 0;
+    if (!Number.isFinite(merged.manualSiegeCdEnd)) merged.manualSiegeCdEnd = 0;
     if (needsBonusPowMigration) {
       migrateLegacyBonusPow(merged, db);
     } else if (!Number.isFinite(merged.bonusPow)) {
@@ -459,6 +460,7 @@ export function encodeSaveCode(G: GameState, db?: GameDB): string {
   if ((G.lastAutoSiegeSec || 0) > 0) pack.ls = G.lastAutoSiegeSec;
   if ((G.lastAutoSiegeAt || 0) > 0) pack.lsa = Math.floor((G.lastAutoSiegeAt || 0) / 1000);
   if ((G.lastNpcFortifyAt || 0) > 0) pack.lfa = Math.floor((G.lastNpcFortifyAt || 0) / 1000);
+  if ((G.manualSiegeCdEnd || 0) > now) pack.msc = Math.ceil((G.manualSiegeCdEnd || 0) / 1000);
   if (G.pendingSiege) pack.pgs = G.pendingSiege;
 
   const ac = pickFutureSec(G.advCd, now);
@@ -663,6 +665,9 @@ export function decodeSaveCode(raw: string, db?: GameDB): GameState {
   } else {
     base.lastAutoSiegeAt = getLastEvenHourMs(base.lastTick || Date.now());
   }
+  if (typeof p.msc === 'number' && p.msc > 0) {
+    base.manualSiegeCdEnd = p.msc * 1000;
+  }
   if (typeof p.lfa === 'number' && p.lfa > 0) {
     base.lastNpcFortifyAt = p.lfa * 1000;
   } else {
@@ -826,6 +831,7 @@ export function newDefaultState(
     lastAutoSiegeSec: 0,
     lastAutoSiegeAt: getLastEvenHourMs(Date.now()),
     lastNpcFortifyAt: getLastOddHourMs(Date.now()),
+    manualSiegeCdEnd: 0,
     pendingSiege: null,
     advCd: {},
     towerFloor: 1,
@@ -1183,6 +1189,8 @@ export function getForgeStoneCost(
 }
 
 export const MIN_SIEGE_COMMAND_RANK = 3; // 內門執事以上方可親自帶隊攻城
+export const MANUAL_SIEGE_CD_SEC = 3600; // 親自帶隊攻城冷卻時間（1 小時）
+export const MIN_MANUAL_SIEGE_POP = 120; // 親自帶隊攻城最低宗門兵員需求
 export const AUTO_DUAL_EFFICIENCY = 0.3; // 自動雙修收益倍率（手動為 100%）
 
 export function getMaxAlchemyQueue(bld04Lv: number): number {
@@ -2621,23 +2629,47 @@ export function isSectBaseTaxDebuffed(
   return nowMs < (G.baseTaxDebuffEnd?.[sectId] || 0);
 }
 
-/** 抽樣規劃本輪偶數整點的攻城出兵清單：我方宗門 1 路 + 2 個不同 NPC 門派（含無主、門派城池與總壇） */
+/** 計算玩家持有據點達多城門檻（>=6城）時，每輪偶數整點期望來犯的聯軍路數（平均每多3城 +1次） */
+export function getCoalitionExpectedCount(ownedCount: number): number {
+  if (ownedCount < 6) return 0;
+  return 1 + (ownedCount - 6) / 3;
+}
+
+/** 抽樣規劃本輪偶數整點的攻城出兵清單：正常攻城（玩家 1 路 + NPC 2 路）與多城聯軍分開獨立計算 */
 export function planSiegeOrders(db: GameDB, G: GameState): PendingSiegeOrder[] {
   const planOrders: PendingSiegeOrder[] = [];
   const plannedAttackers = new Set<string>();
+  const targetedCityIds = new Set<string>();
 
-  const planOrderForSect = (sectId: string, isPlayerSect: boolean): boolean => {
+  const playerOwnedCities = G.sect
+    ? db.cities.filter((c) => G.cityOwner[c.id] === G.sect)
+    : [];
+  const playerOwnedCount = playerOwnedCities.length;
+  const coalitionActive = Boolean(G.sect) && playerOwnedCount >= 6;
+
+  // === 第一階段：正常攻城（我方 1 路 + 隨機 2 個不重複 NPC 門派各自正常抽樣） ===
+  const planNormalOrderForSect = (sectId: string, isPlayerSect: boolean): boolean => {
     if (plannedAttackers.has(sectId)) return false;
     const sectInfo = db.sects.find((s) => s.id === sectId);
     if (!sectInfo) return false;
     const ownedCnt = db.cities.filter((c) => G.cityOwner[c.id] === sectId).length;
     // 包含無主城池、朝廷重鎮、敵對門派城池與敵對門派總壇
-    const candidates = db.cities.filter(
+    const allCandidates = db.cities.filter(
       (ct) =>
         G.cityOwner[ct.id] !== sectId &&
         (ownedCnt === 0 || ct.adj.some((nid) => G.cityOwner[nid] === sectId))
     );
-    if (candidates.length === 0) return false;
+    if (allCandidates.length === 0) return false;
+
+    // 聯軍啟用期間，正常 NPC 攻城優先與其他門派／無主／朝廷城交鋒，不重複佔用玩家被襲額度
+    let candidates = allCandidates;
+    if (!isPlayerSect && coalitionActive) {
+      const nonPlayerCands = allCandidates.filter((ct) => G.cityOwner[ct.id] !== G.sect);
+      if (nonPlayerCands.length > 0) {
+        candidates = nonPlayerCands;
+      }
+    }
+
     const armyPow = calcArmyPower(db, G, sectId);
     const viable = candidates.filter(
       (ct) => armyPow >= getCityDefenseDetail(G, ct).totalDef * 0.8
@@ -2656,29 +2688,26 @@ export function planSiegeOrders(db: GameDB, G: GameState): PendingSiegeOrder[] {
       }
     }
     const target = pool[Math.floor(Math.random() * pool.length)];
-    const triggerChance = Math.min(0.6, Math.max(0.18, target.siege || 0.3));
+    const triggerChance = Math.min(0.88, Math.max(0.35, target.siege || 0.52));
     if (Math.random() > triggerChance) return false;
     plannedAttackers.add(sectId);
+    targetedCityIds.add(target.id);
     planOrders.push({
       attackerSectId: sectId,
       attackerName: sectInfo.name,
       targetCityId: target.id,
       targetCityName: target.name,
       isPlayerSect,
+      isCoalition: false,
     });
     return true;
   };
 
   if (G.sect) {
-    planOrderForSect(G.sect, true);
+    planNormalOrderForSect(G.sect, true);
   }
 
-  const playerOwnedCities = G.sect
-    ? db.cities.filter((c) => G.cityOwner[c.id] === G.sect)
-    : [];
-  const playerOwnedCount = playerOwnedCities.length;
   const npcSects = db.sects.filter((s) => s.id !== G.sect);
-  // 隨機洗牌 NPC 門派順序，供每輪選出 2 個不重複 NPC 門派結算
   const shuffledNpcs = [...npcSects];
   for (let i = shuffledNpcs.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -2691,13 +2720,23 @@ export function planSiegeOrders(db: GameDB, G: GameState): PendingSiegeOrder[] {
     return found || null;
   };
 
-  // 我方據點超過 5 個（>=6）時，週邊門派警覺大增，第 1 路優先觸發聯軍進犯我方（包含總壇與一般城池）
-  if (G.sect && playerOwnedCount >= 6 && shuffledNpcs.length > 0) {
-    const overCount = playerOwnedCount - 5;
-    const coalitionChance = Math.min(0.82, 0.58 + (overCount - 1) * 0.06);
+  // 正常 NPC 攻城：每輪獨立抽選 2 個不同 NPC 門派（不因聯軍觸發而取消或縮水）
+  for (let i = 0; i < 2; i++) {
+    const npc = pickNextUnusedNpc();
+    if (npc) planNormalOrderForSect(npc.id, false);
+  }
+
+  // === 第二階段：聯軍系統（我方據點 >= 6 時獨立計算，每多 3 城平均 +1 路，由剩餘 NPC 門派出動） ===
+  if (coalitionActive && shuffledNpcs.length > 0) {
+    const remainingNpcs = shuffledNpcs.filter((sc) => !pickedNpcIds.has(sc.id));
+    const expectedCoalition = getCoalitionExpectedCount(playerOwnedCount);
+    const guaranteed = Math.floor(expectedCoalition);
+    const extraFrac = expectedCoalition - guaranteed;
+    const rawTargetCount = guaranteed + (Math.random() < extraFrac ? 1 : 0);
+    const coalitionTargetCount = Math.min(remainingNpcs.length, rawTargetCount);
 
     const borderPairs: Array<{ sectId: string; sectName: string; cityId: string; cityName: string }> = [];
-    shuffledNpcs.forEach((sc) => {
+    remainingNpcs.forEach((sc) => {
       const scOwned = db.cities.some((c) => G.cityOwner[c.id] === sc.id);
       const reachable = playerOwnedCities.filter(
         (ct) => !scOwned || ct.adj.some((nid) => G.cityOwner[nid] === sc.id)
@@ -2712,53 +2751,58 @@ export function planSiegeOrders(db: GameDB, G: GameState): PendingSiegeOrder[] {
       });
     });
 
-    let firstPair: { sectId: string; sectName: string; cityId: string; cityName: string } | null = null;
-    if (borderPairs.length > 0 && Math.random() < coalitionChance) {
-      firstPair = borderPairs[Math.floor(Math.random() * borderPairs.length)];
-      pickedNpcIds.add(firstPair.sectId);
-      plannedAttackers.add(firstPair.sectId);
-      planOrders.push({
-        attackerSectId: firstPair.sectId,
-        attackerName: firstPair.sectName,
-        targetCityId: firstPair.cityId,
-        targetCityName: firstPair.cityName,
-        isPlayerSect: false,
-      });
-    } else {
-      const npc1 = pickNextUnusedNpc();
-      if (npc1) planOrderForSect(npc1.id, false);
+    for (let i = borderPairs.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [borderPairs[i], borderPairs[j]] = [borderPairs[j], borderPairs[i]];
     }
 
-    // 第 2 個 NPC 門派：據點 >= 8 時有 35% 機率觸發第二路聯軍夾擊，否則由另一名 NPC 門派正常抽樣攻城
-    let usedSecondCoalition = false;
-    if (firstPair && playerOwnedCount >= 8 && Math.random() < 0.35) {
-      const secondPool = borderPairs.filter(
-        (bp) => bp.sectId !== firstPair!.sectId && bp.cityId !== firstPair!.cityId
+    let coalitionCount = 0;
+
+    // 1. 優先由與我方接壤的剩餘 NPC 門派發起包夾，各自攻打不同我方據點
+    for (const bp of borderPairs) {
+      if (coalitionCount >= coalitionTargetCount) break;
+      if (pickedNpcIds.has(bp.sectId) || targetedCityIds.has(bp.cityId)) continue;
+      pickedNpcIds.add(bp.sectId);
+      plannedAttackers.add(bp.sectId);
+      targetedCityIds.add(bp.cityId);
+      planOrders.push({
+        attackerSectId: bp.sectId,
+        attackerName: bp.sectName,
+        targetCityId: bp.cityId,
+        targetCityName: bp.cityName,
+        isPlayerSect: false,
+        isCoalition: true,
+      });
+      coalitionCount += 1;
+    }
+
+    // 2. 若接壤剩餘門派數不足，徵調遠征聯軍進犯我方邊境或領地補齊路數
+    if (coalitionCount < coalitionTargetCount) {
+      const frontierCities = playerOwnedCities.filter((ct) =>
+        ct.adj.some((nid) => G.cityOwner[nid] !== G.sect)
       );
-      if (secondPool.length > 0) {
-        const second = secondPool[Math.floor(Math.random() * secondPool.length)];
-        pickedNpcIds.add(second.sectId);
-        plannedAttackers.add(second.sectId);
+      const fallbackCityPool = frontierCities.length > 0 ? frontierCities : playerOwnedCities;
+
+      while (coalitionCount < coalitionTargetCount) {
+        const npc = pickNextUnusedNpc();
+        if (!npc) break;
+        const untargeted = fallbackCityPool.filter((ct) => !targetedCityIds.has(ct.id));
+        const pickFrom = untargeted.length > 0 ? untargeted : fallbackCityPool;
+        if (pickFrom.length === 0) break;
+        const targetCity = pickFrom[Math.floor(Math.random() * pickFrom.length)];
+        plannedAttackers.add(npc.id);
+        targetedCityIds.add(targetCity.id);
         planOrders.push({
-          attackerSectId: second.sectId,
-          attackerName: second.sectName,
-          targetCityId: second.cityId,
-          targetCityName: second.cityName,
+          attackerSectId: npc.id,
+          attackerName: npc.name,
+          targetCityId: targetCity.id,
+          targetCityName: targetCity.name,
           isPlayerSect: false,
+          isCoalition: true,
         });
-        usedSecondCoalition = true;
+        coalitionCount += 1;
       }
     }
-    if (!usedSecondCoalition) {
-      const npc2 = pickNextUnusedNpc();
-      if (npc2) planOrderForSect(npc2.id, false);
-    }
-  } else {
-    // 一般狀態：每輪結算 2 個不同 NPC 門派的攻城抽樣
-    const npc1 = pickNextUnusedNpc();
-    if (npc1) planOrderForSect(npc1.id, false);
-    const npc2 = pickNextUnusedNpc();
-    if (npc2) planOrderForSect(npc2.id, false);
   }
 
   return planOrders;
@@ -2842,6 +2886,44 @@ export function settleOddHourFortifies(
   return oddSlots.length;
 }
 
+export interface SectRecruitInfo {
+  popCap: number;
+  rawRecSum: number;
+  effectiveRec: number;
+  normalGain: number;
+  lowGain: number;
+  isLowThreshold: number;
+}
+
+/** 依宗門佔領據點數量與各城募兵加成計算編制上限與每 2 小時募兵速率（含遞減平衡） */
+export function getSectRecruitInfo(ownedCities: CityConfig[]): SectRecruitInfo {
+  const ownedCnt = ownedCities.length;
+  // 領地編制上限：1~6 城每城 +35、7~12 城每城 +20、13~18 城每城 +10，最高封頂 650 人
+  const tier1 = Math.min(6, ownedCnt) * 35;
+  const tier2 = Math.max(0, Math.min(12, ownedCnt) - 6) * 20;
+  const tier3 = Math.max(0, Math.min(18, ownedCnt) - 12) * 10;
+  const popCap = Math.min(650, 260 + tier1 + tier2 + tier3);
+
+  // 各城募兵屬性 (city.rec) 採分段遞減加總：前 10 點全額、10~22 折半、22 以上四分之一，上限 +20
+  const rawRecSum = ownedCities.reduce((sum, c) => sum + (c.rec || 1), 0);
+  const recEff1 = Math.min(10, rawRecSum);
+  const recEff2 = Math.max(0, Math.min(22, rawRecSum) - 10) * 0.5;
+  const recEff3 = Math.max(0, rawRecSum - 22) * 0.25;
+  const effectiveRec = Math.min(20, Math.round(recEff1 + recEff2 + recEff3));
+
+  const normalGain = 4 + effectiveRec; // 1城總壇≈6~9人，5城≈13人，8城≈16人，18城+封頂 24人
+  const lowGain = normalGain + 5; // 低於上限 70% 時額外急募 +5 人（9 ~ 29 人/2時）
+
+  return {
+    popCap,
+    rawRecSum,
+    effectiveRec,
+    normalGain,
+    lowGain,
+    isLowThreshold: Math.floor(popCap * 0.7),
+  };
+}
+
 /** 執行單輪偶數整點攻城結算（只恢復基礎城防、不恢復額外固防；總壇攻破減稅 2 小時） */
 export function executeSiegeRound(
   db: GameDB,
@@ -2861,13 +2943,13 @@ export function executeSiegeRound(
     if (own && ownedBySect.has(own)) ownedBySect.get(own)!.push(ct);
   });
 
-  // 每輪偶數整點：各派依領地編制上限自然募兵（收斂至 260 ~ 540 人，避免大派靠兵海碾壓小派）
+  // 每輪偶數整點：各派依佔領領地編制上限與城池募兵加成自然募兵（收斂至 260 ~ 650 人）
   db.sects.forEach((sc) => {
-    const ownedCnt = ownedBySect.get(sc.id)?.length || 0;
-    const popCap = Math.min(540, 260 + Math.min(8, ownedCnt) * 35);
+    const ownedCities = ownedBySect.get(sc.id) || [];
+    const { popCap, normalGain, lowGain, isLowThreshold } = getSectRecruitInfo(ownedCities);
     const curPop = G.sectPop[sc.id] || sc.pop;
     if (curPop < popCap) {
-      const gain = curPop < popCap * 0.7 ? 14 : 7;
+      const gain = curPop < isLowThreshold ? lowGain : normalGain;
       G.sectPop[sc.id] = Math.min(popCap, curPop + gain);
     }
   });
@@ -2909,11 +2991,14 @@ export function executeSiegeRound(
     const attLoss = Math.max(4, Math.min(22, Math.round(attCurPop * (win ? 0.04 : 0.08))));
     G.sectPop[ord.attackerSectId] = Math.max(80, attCurPop - attLoss);
 
-    // 守方宗門兵員消耗
+    // 守方宗門兵員消耗（守城成功僅小幅損耗 2.5%，避免多路聯軍時被動守城耗乾兵員；失城維持 8%）
     let defPopLoss = 0;
     if (prevOwner) {
       const defCurPop = G.sectPop[prevOwner] || prevSect?.pop || 260;
-      defPopLoss = Math.max(4, Math.min(22, Math.round(defCurPop * (win ? 0.08 : 0.04))));
+      const defMin = win ? 4 : 3;
+      const defMax = win ? 22 : 14;
+      const defRate = win ? 0.08 : 0.025;
+      defPopLoss = Math.max(defMin, Math.min(defMax, Math.round(defCurPop * defRate)));
       G.sectPop[prevOwner] = Math.max(80, defCurPop - defPopLoss);
     }
 
@@ -2947,7 +3032,7 @@ export function executeSiegeRound(
           summary = `【奇襲總壇捷報】${sectInfo.name}長老率軍攻破【${target.name}】（攻方損兵 ${attLoss} 人）！敵宗祖庭根基未失，但府庫受創、未來 2 小時稅收減半！獲貢獻 +${contribGain}、靈石 +${fmt(stoneGain)}。`;
         } else if (isPlayerDefense) {
           tone = 'red';
-          summary = `【總壇告急】${sectInfo.name}攻破了我宗總壇【${target.name}】（守軍折損 ${defPopLoss} 人）！祖庭控制權未失，但府庫受創，未來 2 小時全宗稅收減半！`;
+          summary = `【${ord.isCoalition ? '聯軍' : ''}總壇告急】${sectInfo.name}${ord.isCoalition ? '聯軍' : ''}攻破了我宗總壇【${target.name}】（守軍折損 ${defPopLoss} 人）！祖庭控制權未失，但府庫受創，未來 2 小時全宗稅收減半！`;
         } else {
           tone = 'neutral';
           summary = `【九州戰報】${sectInfo.name}突襲攻破${prevOwnerName}總壇【${target.name}】（攻方損兵 ${attLoss} 人），雖未奪其根基，但使其稅收減半 2 小時。`;
@@ -2971,7 +3056,7 @@ export function executeSiegeRound(
           }`;
         } else if (isPlayerDefense) {
           tone = 'red';
-          summary = `【邊關告急】${sectInfo.name}攻陷了我宗駐守的【${target.name}】！激戰折損我方守軍 ${defPopLoss} 人。`;
+          summary = `【${ord.isCoalition ? '聯軍破城' : '邊關告急'}】${sectInfo.name}${ord.isCoalition ? '聯軍' : ''}攻陷了我宗駐守的【${target.name}】！激戰折損我方守軍 ${defPopLoss} 人。`;
         } else {
           tone = 'neutral';
           summary = `【九州戰報】${sectInfo.name}大軍壓境，從${prevOwnerName}手中奪下【${target.name}】（攻方損兵 ${attLoss} 人）。`;
@@ -2992,7 +3077,7 @@ export function executeSiegeRound(
         summary = `【宗門戰報】${sectInfo.name}進攻【${target.name}】受挫退回，折損弟子 ${attLoss} 人（敵城防受創：${defLossDetail}）。`;
       } else if (isPlayerDefense) {
         tone = 'green';
-        summary = `【守城捷報】成功擊退${sectInfo.name}對【${target.name}】的進犯！守軍損耗 ${defPopLoss} 人、${defLossDetail}。`;
+        summary = `【${ord.isCoalition ? '聯軍擊退捷報' : '守城捷報'}】成功擊退${sectInfo.name}${ord.isCoalition ? '聯軍' : ''}對【${target.name}】的進犯！守軍損耗 ${defPopLoss} 人、${defLossDetail}。`;
       } else {
         tone = 'neutral';
         summary = `【九州戰報】${sectInfo.name}進攻${prevOwnerName}的【${target.name}】受挫退回，折損 ${attLoss} 人（${defLossDetail}）。`;
