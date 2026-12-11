@@ -181,7 +181,13 @@ export const TopHud: React.FC<TopHudProps> = ({
                       : ord.isPlayerSect
                         ? 'text-[#f3d473] font-semibold'
                         : 'text-sky-200';
-                    const tag = isDef ? '[守城]' : ord.isPlayerSect ? '[本宗]' : '[NPC]';
+                    const tag = ord.isCoalition
+                      ? '[聯軍]'
+                      : isDef
+                        ? '[守城]'
+                        : ord.isPlayerSect
+                          ? '[本宗]'
+                          : '[NPC]';
                     return (
                       <span
                         key={`${ord.attackerSectId}-${ord.targetCityId}-${idx}`}
