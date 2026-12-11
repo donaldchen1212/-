@@ -18,10 +18,14 @@ import {
   fmtTime,
   formatClockHM,
   getCityDefenseDetail,
+  getCoalitionExpectedCount,
   getFortifyCost,
   getMaxExtraDef,
   getNextEvenHourMs,
   getSectCityTaxBonus,
+  getSectRecruitInfo,
+  MANUAL_SIEGE_CD_SEC,
+  MIN_MANUAL_SIEGE_POP,
   MIN_SIEGE_COMMAND_RANK,
 } from '../../game/engine';
 import type { CityConfig, GameDB, GameState } from '../../game/types';
@@ -174,6 +178,14 @@ export const MapPage: React.FC<MapPageProps> = ({
   const selectedOwnerDebuffLeftSec =
     selectedOwnerDebuffEnd > nowMs ? Math.ceil((selectedOwnerDebuffEnd - nowMs) / 1000) : 0;
   const myArmy = calcArmyPower(db, G, G.sect);
+  const mySectPop = G.sect
+    ? G.sectPop[G.sect] || db.sects.find((s) => s.id === G.sect)?.pop || 260
+    : 0;
+  const manualCdLeftSec =
+    G.manualSiegeCdEnd && G.manualSiegeCdEnd > nowMs
+      ? Math.ceil((G.manualSiegeCdEnd - nowMs) / 1000)
+      : 0;
+  const hasEnoughTroops = mySectPop >= MIN_MANUAL_SIEGE_POP;
   const canLeadSiege = Boolean(G.sect) && G.sectRank >= MIN_SIEGE_COMMAND_RANK;
   const reqSiegeRankName = db.sectRanks[MIN_SIEGE_COMMAND_RANK]?.name || '內門執事';
   const mySectRankName = db.sectRanks[G.sectRank]?.name || '記名弟子';
@@ -182,6 +194,7 @@ export const MapPage: React.FC<MapPageProps> = ({
     canLeadSiege &&
     ownerId !== G.sect &&
     (selectedCity.adj.some((nid) => G.cityOwner[nid] === G.sect) || myCitiesCount === 0);
+  const canLaunchAttack = canAttack && manualCdLeftSec === 0 && hasEnoughTroops;
   const nextEvenMs = getNextEvenHourMs(nowMs);
   const nextEvenLabel = formatClockHM(nextEvenMs, nowMs);
   const npcSiegeCdLeft = Math.max(0, Math.ceil((nextEvenMs - nowMs) / 1000));
@@ -228,6 +241,21 @@ export const MapPage: React.FC<MapPageProps> = ({
       capped: rawBonus > 0.6001,
     };
   }, [db, G, groupedCities.owned]);
+
+  const recruitSummary = useMemo(() => {
+    const info = getSectRecruitInfo(groupedCities.owned);
+    const curGain = !G.sect
+      ? 0
+      : mySectPop >= info.popCap
+        ? 0
+        : mySectPop < info.isLowThreshold
+          ? info.lowGain
+          : info.normalGain;
+    return {
+      ...info,
+      curGain,
+    };
+  }, [G.sect, groupedCities.owned, mySectPop]);
 
   const cityCounts = useMemo(() => {
     let base = 0;
@@ -327,7 +355,10 @@ export const MapPage: React.FC<MapPageProps> = ({
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             <h2 className="text-sm font-bold text-[#f3d473]">九州輿圖</h2>
             <span className="text-[11px] text-[#94a3b8] tabular-nums">
-              {myCitiesCount}/{db.cities.length}城 · 軍力{fmt(myArmy)}點 · 下輪攻城 {nextEvenLabel}（{fmtTime(npcSiegeCdLeft)}，偶數整點）
+              {myCitiesCount}/{db.cities.length}城
+              {G.sect ? ` · 兵員${fmt(mySectPop)}/${fmt(recruitSummary.popCap)}人` : ''} · 軍力{fmt(myArmy)}點 · 下輪攻城{' '}
+              {nextEvenLabel}（{fmtTime(npcSiegeCdLeft)}，偶數整點）
+              {manualCdLeftSec > 0 ? ` · 親征冷卻 ${fmtTime(manualCdLeftSec)}` : ''}
             </span>
           </div>
 
@@ -501,25 +532,33 @@ export const MapPage: React.FC<MapPageProps> = ({
                     <GameBtn
                       size="sm"
                       variant="gold"
-                      disabled={!canAttack}
+                      disabled={!canLaunchAttack}
                       title={
                         !canLeadSiege
                           ? `需晉升【${reqSiegeRankName}】以上方可親自帶隊攻城`
                           : !canAttack
                             ? '僅可攻打與本宗領地實線相連的據點'
-                            : selectedCity.type === 'base'
-                              ? '奇襲敵宗總壇：攻破不轉移領地，但使敵宗減稅 2 小時並掠奪靈石'
-                              : '親率宗門大軍攻打此城（雙方皆消耗軍力）'
+                            : manualCdLeftSec > 0
+                              ? `大軍休整冷卻中（每次親征冷卻 ${fmtTime(MANUAL_SIEGE_CD_SEC)}，剩餘 ${fmtTime(manualCdLeftSec)}）`
+                              : !hasEnoughTroops
+                                ? `本宗兵員不足 ${MIN_MANUAL_SIEGE_POP} 人（目前 ${mySectPop} 人），需等待偶數整點募兵恢復`
+                                : selectedCity.type === 'base'
+                                  ? `奇襲敵宗總壇（消耗約 12%~18% 兵員，冷卻 ${fmtTime(MANUAL_SIEGE_CD_SEC)}）：攻破使敵宗減稅 2 小時並掠奪靈石`
+                                  : `親率宗門大軍攻打此城（消耗約 12%~18% 兵員，冷卻 ${fmtTime(MANUAL_SIEGE_CD_SEC)}）`
                       }
                       onClick={() => onAttackCity(selectedCity.id)}
                     >
                       {!canLeadSiege
                         ? `需${reqSiegeRankName}`
-                        : canAttack
-                          ? selectedCity.type === 'base'
-                            ? '奇襲總壇'
-                            : '揮師攻打'
-                          : '未相連'}
+                        : !canAttack
+                          ? '未相連'
+                          : manualCdLeftSec > 0
+                            ? `休整 ${fmtTime(manualCdLeftSec)}`
+                            : !hasEnoughTroops
+                              ? `兵員不足 (${mySectPop})`
+                              : selectedCity.type === 'base'
+                                ? '奇襲總壇'
+                                : '揮師攻打'}
                     </GameBtn>
                   )
                 ) : (
@@ -535,8 +574,9 @@ export const MapPage: React.FC<MapPageProps> = ({
             )}
 
             {G.sect && myCitiesCount >= 6 && (
-              <div className="rounded-lg border border-amber-500/45 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200 font-semibold">
-                【樹大招風】我宗佔領已達 {myCitiesCount} 座據點（超過 5 座），週邊門派戒心大增，進犯我方城池機率大幅上升！
+              <div className="rounded-lg border border-amber-500/45 bg-amber-950/35 px-2.5 py-1.5 text-[11px] text-amber-200 font-semibold tabular-nums">
+                【樹大招風】我宗佔領已達 {myCitiesCount} 座據點（超過 5 座），各派聯軍戒心大增：每輪平均約{' '}
+                {getCoalitionExpectedCount(myCitiesCount).toFixed(1)} 路聯軍進犯我方（每多 3 城平均 +1 次）！
               </div>
             )}
 
@@ -571,11 +611,13 @@ export const MapPage: React.FC<MapPageProps> = ({
                                 : 'text-sky-200'
                           }
                         >
-                          {isDefense
-                            ? `【邊關警訊】${ord.attackerName}將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）攻打我方【${ord.targetCityName}】！`
-                            : ord.isPlayerSect
-                              ? `【宗門出征】本宗大軍將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）攻打【${ord.targetCityName}】。`
-                              : `【NPC動向】${ord.attackerName}將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）進攻（${targetOwnerName}）【${ord.targetCityName}】。`}
+                          {ord.isCoalition
+                            ? `【聯軍來犯】${ord.attackerName}將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）進攻我方【${ord.targetCityName}】！`
+                            : isDefense
+                              ? `【邊關警訊】${ord.attackerName}將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）攻打我方【${ord.targetCityName}】！`
+                              : ord.isPlayerSect
+                                ? `【宗門出征】本宗大軍將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）攻打【${ord.targetCityName}】。`
+                                : `【NPC動向】${ord.attackerName}將於 ${pendingTimeLabel}（${fmtTime(pendingCountdown)}後）進攻（${targetOwnerName}）【${ord.targetCityName}】。`}
                         </span>
                         {targetCity && (
                           <button
@@ -604,7 +646,7 @@ export const MapPage: React.FC<MapPageProps> = ({
                   </span>
                 </span>
                 <span className="text-[#8b9bb0]">
-                  稅收 {selectedCity.tax}x · {selectedCity.desc}
+                  稅收 {selectedCity.tax}x · 募兵 +{selectedCity.rec}/2時 · {selectedCity.desc}
                   {selectedCity.type === 'base' && ' · 總壇破防不易主（減稅2時）'}
                   {selectedCity.type === 'base' &&
                     selectedOwnerDebuffLeftSec > 0 &&
@@ -936,7 +978,7 @@ export const MapPage: React.FC<MapPageProps> = ({
             <div className="px-4 py-3 border-b border-[#202935] bg-[#0f151d] space-y-2">
               {G.sect ? (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs tabular-nums">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-xs tabular-nums">
                     <div className="rounded-xl border border-[#232d3a] bg-[#141c27] px-3 py-2">
                       <div className="text-[11px] text-[#8b9bb0]">我宗佔領城池</div>
                       <div className="text-sm font-bold text-emerald-400 mt-0.5">
@@ -954,6 +996,13 @@ export const MapPage: React.FC<MapPageProps> = ({
                       <div className="text-sm font-bold text-emerald-300 mt-0.5">
                         +{taxSummary.effectiveBonusPct.toFixed(1)}%
                         {taxSummary.capped ? '（已達上限）' : '（上限 +60%）'}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-[#232d3a] bg-[#141c27] px-3 py-2">
+                      <div className="text-[11px] text-[#8b9bb0]">宗門兵員與募兵速率</div>
+                      <div className="text-sm font-bold text-sky-300 mt-0.5">
+                        {fmt(mySectPop)} / {fmt(recruitSummary.popCap)} 人（
+                        {recruitSummary.curGain > 0 ? `+${recruitSummary.curGain}/2時` : '已滿編'}）
                       </div>
                     </div>
                   </div>
@@ -1067,6 +1116,7 @@ export const MapPage: React.FC<MapPageProps> = ({
                           <span className="text-emerald-300 font-semibold">
                             稅收：{c.tax}x（靈石 +{taxPct}%）
                           </span>
+                          <span className="text-sky-300">募兵：+{c.rec}人/2時</span>
                           <span>
                             城防：{fmt(def.totalDef)}（基礎 {fmt(def.baseCur)}/{fmt(def.baseMax)}
                             {def.extraDef > 0 ? ` + 固防 ${fmt(def.extraDef)}` : ''}）

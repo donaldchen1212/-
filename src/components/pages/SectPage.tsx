@@ -1,6 +1,6 @@
 import React from 'react';
 import { Award, X } from 'lucide-react';
-import { fmt, getAll1000Ranks, MIN_SIEGE_COMMAND_RANK } from '../../game/engine';
+import { fmt, getAll1000Ranks, getSectRecruitInfo, MIN_SIEGE_COMMAND_RANK } from '../../game/engine';
 import type { GameDB, GameState } from '../../game/types';
 import { GameBtn, PanelCard } from '../ui';
 
@@ -57,6 +57,22 @@ export const SectPage: React.FC<SectPageProps> = ({
   }, [G.sect]);
 
   const mentorUsed = G.stats.mentorDailyUsed || 0;
+  const sectOwnedCities = React.useMemo(
+    () => (currentSect ? db.cities.filter((c) => G.cityOwner[c.id] === currentSect.id) : []),
+    [currentSect, db.cities, G.cityOwner]
+  );
+  const sectRecruitInfo = React.useMemo(
+    () => getSectRecruitInfo(sectOwnedCities),
+    [sectOwnedCities]
+  );
+  const curSectPop = currentSect ? G.sectPop[currentSect.id] || currentSect.pop : 0;
+  const curSectRecGain = !currentSect
+    ? 0
+    : curSectPop >= sectRecruitInfo.popCap
+      ? 0
+      : curSectPop < sectRecruitInfo.isLowThreshold
+        ? sectRecruitInfo.lowGain
+        : sectRecruitInfo.normalGain;
 
   return (
     <PanelCard
@@ -74,7 +90,7 @@ export const SectPage: React.FC<SectPageProps> = ({
       }
       subtitle={
         currentSect
-          ? `門派貢獻：${fmt(G.contrib)} 點 · 宗門兵員：${fmt(G.sectPop[currentSect.id] || currentSect.pop)} 人`
+          ? `門派貢獻：${fmt(G.contrib)} 點 · 宗門兵員：${fmt(curSectPop)} / ${fmt(sectRecruitInfo.popCap)} 人（${curSectRecGain > 0 ? `+${curSectRecGain}/2時` : '已滿編'}）`
           : '選擇一處仙門拜入，解鎖俸祿、大比與仙城爭霸'
       }
       rightSlot={
